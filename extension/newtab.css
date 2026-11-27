@@ -20,6 +20,7 @@
   --fair: #d97706;
   --poor: #ea580c;
   --offline: #dc2626;
+  --net-login: #2563eb;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
   /* 下表面的"材质"（#ground-base 的底色、.drawer 的面板底色）：
      单色平面方案下它**就是** --ground-bg，只是多一个变量名，
@@ -41,6 +42,7 @@
   --fair: #fbbf24;
   --poor: #fb923c;
   --offline: #f87171;
+  --net-login: #60a5fa;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
 }
 
@@ -100,7 +102,7 @@ button { font-family: inherit; }
 
 .settings-btn:hover svg { transform: rotate(30deg); }
 
-/* ---------- 网络状态角标（左下角，单气泡双行；右侧整片让给设置面板） ---------- */
+/* ---------- 网络状态角标（左下角） ---------- */
 
 .net-panel {
   position: fixed;
@@ -134,6 +136,20 @@ button { font-family: inherit; }
   color: var(--text);
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
+
+.net-status {
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.net-status:disabled { color: var(--text-dim); background: transparent; cursor: default; }
+.net-status[data-state="online"] { color: var(--good); }
+.net-status[data-state="ready"] { color: var(--poor); }
+.net-status[data-state="signing-in"] { color: var(--net-login); }
+.net-status:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 .net-name { width: 2.6em; flex: none; user-select: none; }
 
@@ -532,7 +548,7 @@ button.tile-link {
   margin-left: 4px;
 }
 
-.set-row input {
+.set-row input:where(:not([type="checkbox"])) {
   padding: 8px 12px;
   font-size: 14px;
   color: var(--text);
@@ -542,7 +558,7 @@ button.tile-link {
   outline: 0;
 }
 
-.set-row input:focus { border-color: var(--text-dim); }
+.set-row input:where(:not([type="checkbox"])):focus { border-color: var(--text-dim); }
 
 .set-actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
 
@@ -632,6 +648,10 @@ input[type="range"] {
   font-size: 16px;
   font-weight: 600;
 }
+
+#campus-error { color: var(--text); }
+#campus-error::backdrop { background: rgba(15, 23, 42, 0.4); }
+#campus-error-text { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 
 .field {
   display: flex;

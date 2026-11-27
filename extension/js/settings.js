@@ -29,6 +29,11 @@
   const lightGapVal = document.getElementById('light-gap-val');
   const lightAmbient = document.getElementById('light-ambient');
   const lightAmbientVal = document.getElementById('light-ambient-val');
+  const campusForm = document.getElementById('campus-credentials-form');
+  const campusUsername = document.getElementById('campus-username');
+  const campusPassword = document.getElementById('campus-password');
+  const campusSave = document.getElementById('campus-save');
+  const campusClear = document.getElementById('campus-clear');
   const btnExport = document.getElementById('btn-export');
   const btnImport = document.getElementById('btn-import');
   const btnClear = document.getElementById('btn-clear-history');
@@ -120,6 +125,7 @@
 
   function closeDrawer() {
     if (drawer.contains(document.activeElement)) settingsBtn.focus();
+    campusPassword.value = '';
     drawer.classList.remove('open');
     drawer.inert = true;
     drawer.setAttribute('aria-hidden', 'true');
@@ -136,6 +142,41 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  function showCampusCredentials(username) {
+    campusUsername.value = username;
+    campusPassword.value = '';
+    campusPassword.placeholder = username ? '已保存，输入以替换' : '输入校园网密码';
+  }
+
+  function bindCampusCredentials() {
+    async function updateCredentials(clear) {
+      const username = campusUsername.value.trim();
+      const password = campusPassword.value;
+      if (!clear && (!username || !password)) {
+        showToast('请输入校园网账号和密码');
+        (username ? campusPassword : campusUsername).focus();
+        return;
+      }
+      campusSave.disabled = campusClear.disabled = true;
+      try {
+        if (clear) await EHP.storage.clearCampusCredentials();
+        else await EHP.storage.saveCampusCredentials(username, password);
+        showCampusCredentials(clear ? '' : username);
+        showToast(clear ? '已清除校园网凭据' : '已保存校园网凭据');
+      } catch {
+        showToast('无法更新校园网凭据，请重试');
+      } finally {
+        campusSave.disabled = campusClear.disabled = false;
+      }
+    }
+
+    campusForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      return updateCredentials(false);
+    });
+    campusClear.addEventListener('click', function () { return updateCredentials(true); });
   }
 
   /* ---------- 数据操作 ---------- */
@@ -307,6 +348,7 @@
       saveLightDebounced();
     });
 
+    bindCampusCredentials();
     bindDataActions();
   }
 
@@ -326,6 +368,8 @@
     lightGap.value = settings.light.gap;
     lightAmbient.value = settings.light.ambient;
     syncLightLabels();
+    const credentials = await EHP.storage.getCampusCredentials();
+    showCampusCredentials(credentials?.username || '');
   }
 
   EHP.settings = { init: init, close: closeDrawer, showToast: showToast };

@@ -12,8 +12,9 @@
     shortcuts: 'shortcuts',    // [{ id, title, url }]
     history: 'searchHistory',  // [{ q, engine, ts }] 新→旧
     iconCache: 'iconCache',    // { domain: dataURL }
-    settings: 'settings'       // { wordmark, placeholder, sheetColor, groundBg, light } 外观与光影
+    settings: 'settings'       // 外观与光照
   };
+  const CAMPUS_CREDENTIALS = 'campusCredentials';
 
   const HISTORY_CAP = 1000;   // 最多保留 1000 条搜索历史
   const ICON_CACHE_CAP = 150; // 图标缓存最多 150 个域名
@@ -73,7 +74,7 @@
   ];
 
   async function getAll() {
-    return chrome.storage.local.get(null);
+    return chrome.storage.local.get(Object.values(KEY));
   }
 
   async function get(key, fallback) {
@@ -85,6 +86,18 @@
     const patch = {};
     patch[key] = value;
     await chrome.storage.local.set(patch);
+  }
+
+  function getCampusCredentials() {
+    return get(CAMPUS_CREDENTIALS, null);
+  }
+
+  function saveCampusCredentials(username, password) {
+    return set(CAMPUS_CREDENTIALS, { username, password });
+  }
+
+  function clearCampusCredentials() {
+    return chrome.storage.local.remove(CAMPUS_CREDENTIALS);
   }
 
   /* 首次运行懒初始化默认值；任何新设备克隆仓库后都是全新主页 */
@@ -146,7 +159,7 @@
       engine: all[KEY.engine] || 'bing',
       shortcuts: all[KEY.shortcuts] || [],
       searchHistory: all[KEY.history] || [],
-      settings: all[KEY.settings] || DEFAULT_SETTINGS
+      settings: sanitizeSettings(all[KEY.settings])
     };
   }
 
@@ -202,6 +215,9 @@
     getAll: getAll,
     get: get,
     set: set,
+    getCampusCredentials: getCampusCredentials,
+    saveCampusCredentials: saveCampusCredentials,
+    clearCampusCredentials: clearCampusCredentials,
     ensureDefaults: ensureDefaults,
     getHistory: getHistory,
     recordSearch: recordSearch,
