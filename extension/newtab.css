@@ -1,8 +1,7 @@
 /* Explorer Home Page 新标签页样式：上表面 = --sheet-bg、下表面 = --ground-bg（都由设置注入）
- * 文字明暗分两套自动判定：控件/浮层看**下表面**（data-tone），上表面元素看**上表面**（data-sheet-tone） */
+ * 字体色跨两层共用。高亮色 1 用于主页，高亮色 2 用于设置。 */
 
-/* 明暗由底色明度自动判定：data-tone 看下表面、data-sheet-tone 看上表面，两档互不影响，故不要写死「浅色主题用什么字色」 */
-/* ---------- 基础变量（浅色档）：每一个 var() 都必须在这里有定义 ----------
+/* ---------- 基础变量 ----------
    ⚠ 这一块不能缺：某个自定义属性全程没有定义时，引用它的**整条声明**会被判为
    「invalid at computed-value time」而回落到初始值，表现为：
      · `border: 1px solid var(--border)` → 直接不画线（设置面板分割线、引擎外扩框消失）
@@ -12,10 +11,13 @@
    面板/描边一律用 color-mix 从**当前文字色**混出：任何底色都能自动适配，
    不要写死 rgba(255, 255, 255, …) 这类只对深色成立的"光"。 */
 :root {
-  --text: #1f2937;
-  --text-dim: #64748b;
-  --sheet-text: #1f2937;
-  --sheet-text-dim: #64748b;
+  --text: #5b697e;
+  --text-dim: var(--text);
+  --sheet-text: var(--text);
+  --sheet-text-dim: var(--sheet-text);
+  --highlight-1: #d485ff;
+  --highlight-2: #f8b568;
+  --range-track: #a3a3a3;
   --good: #16a34a;
   --fair: #d97706;
   --poor: #ea580c;
@@ -34,22 +36,15 @@
   --panel-strong: color-mix(in srgb, var(--ground-bg, #ffffff) 84%, var(--text) 16%);
 }
 
-/* 深色档：只覆盖文字与状态色（面板/描边由上面的 color-mix 自动适配，不再写死白色） */
+/* 下表面较暗时调整状态色、轨道灰线和浮层阴影。 */
 :root[data-tone='dark'] {
-  --text: #e2e8f0;
-  --text-dim: #94a3b8;
+  --range-track: #777;
   --good: #4ade80;
   --fair: #fbbf24;
   --poor: #fb923c;
   --offline: #f87171;
   --net-login: #60a5fa;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
-}
-
-/* 上表面深色：上表面颜色本身较暗时启用（与下表面的 data-tone 各自独立判断） */
-:root[data-sheet-tone='dark'] {
-  --sheet-text: #e2e8f0;
-  --sheet-text-dim: #94a3b8;
 }
 
 * { box-sizing: border-box; }
@@ -83,22 +78,17 @@ button { font-family: inherit; }
   place-items: center;
   width: 38px;
   height: 38px;
-  color: var(--text-dim);
+  color: var(--highlight-2);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 50%;
   backdrop-filter: blur(10px);
   cursor: pointer;
-  transition: color 0.15s;
 }
 
 /* ⚠ 悬停旋转必须转**里面的图标**、不能转按钮本身：按钮一旦被旋转，getBoundingClientRect() 会胀成 ~52px（38×(cos30+sin30)），而挖孔用的就是这个矩形
    —— 于是悬停时孔位忽大忽小、收回时先缩成大一圈再跳变（v1.3.0 实测 bug） */
 .settings-btn svg { transition: transform 0.25s; }
-
-.settings-btn:hover {
-  color: var(--text);
-}
 
 .settings-btn:hover svg { transform: rotate(30deg); }
 
@@ -236,12 +226,33 @@ button { font-family: inherit; }
 /* 上表面（装饰层，压在板材之上）：外扩边框与两个图标等高（= 搜索框高度），框住两个图标的位置、标示孔洞可移动的范围 */
 .engine-frame {
   position: absolute;
-  border: 1px solid color-mix(in srgb, var(--sheet-text) 22%, transparent);
+  border: 1px solid var(--highlight-1);
   border-radius: 14px;
   pointer-events: none;
 }
 
-/* 未选中位置：不做任何标记（旧版的空心圆圈已删除） */
+/* 轮廓随板材挖孔裁剪，一帧内与下表面露出的图标衔接。 */
+#engine-outlines {
+  position: absolute;
+  inset: 0;
+  -webkit-mask: url(#hole-mask);
+  mask: url(#hole-mask);
+  pointer-events: none;
+}
+
+.engine-outline {
+  position: absolute;
+  overflow: visible;
+  fill: none;
+  stroke: var(--highlight-1);
+}
+
+.engine-outline path {
+  /* 小图标的描边略细，视觉上与外框接近。 */
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
 
 .search-wrap {
   position: relative;
@@ -283,16 +294,15 @@ button { font-family: inherit; }
   flex: none;
   align-self: stretch;
   margin: 6px;
-  color: var(--text-dim);
+  color: var(--highlight-1);
   background: transparent;
   border: 0;
   border-radius: 8px;
   cursor: pointer;
-  transition: color 0.15s, background 0.15s;
+  transition: background 0.15s;
 }
 
 #search-btn:hover {
-  color: var(--text);
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
@@ -335,6 +345,8 @@ button { font-family: inherit; }
   flex: none;
 }
 
+.sug-history-icon { color: var(--highlight-1); }
+
 .sug-text {
   flex: 1;
   min-width: 0;
@@ -353,11 +365,11 @@ button { font-family: inherit; }
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--highlight-1);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: color 0.15s, background 0.15s, opacity 0.15s;
+  transition: background 0.15s, opacity 0.15s;
 }
 
 .sug:hover .sug-delete,
@@ -369,7 +381,6 @@ button { font-family: inherit; }
 .sug-delete:hover,
 .sug-delete:focus-visible {
   background: var(--panel);
-  color: var(--text);
 }
 
 /* ---------- 快捷方式 ---------- */
@@ -395,8 +406,9 @@ button { font-family: inherit; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
-  padding: 14px 4px 11px;
+  /* 在悬停边框和名称之间留出空隙。 */
+  gap: 13px;
+  padding: 14px 4px 7px;
   border-radius: 14px;
   text-decoration: none;
   color: var(--text);
@@ -410,18 +422,11 @@ button { font-family: inherit; }
   height: 48px;
   border-radius: 12px;
   background: transparent; /* 与下表面一致，保证孔内视觉一致 */
-  color: hsl(var(--letter-h, 220) 45% 42%);
+  color: var(--highlight-1);
   font-size: 20px;
   font-weight: 600;
   user-select: none;
   pointer-events: auto; /* 唯一命中区域 = 图标孔 */
-}
-
-/* 悬停提示：标题变深 + 下划线 + 右侧浮现「编辑」符号（图标本身不做任何变化 —— 用户要求指针路过图标时不闪动画） */
-
-/* 下表面较暗时首字母色块改用更亮的字色（45% → 72% 亮度），保证深色底上仍可读 */
-:root[data-tone='dark'] .tile-icon {
-  color: hsl(var(--letter-h, 220) 45% 72%);
 }
 
 .tile-icon img {
@@ -481,6 +486,7 @@ button.tile-link {
    ⚠ 底色必须是「下表面本身」（同一份渐变 + background-attachment: fixed 对齐视口）：换成 --panel-strong 之类浅色蒙层会在下表面是纯红时把它洗成浅红（实测
    bug）；同时必须**不透明**，才能压住同一层里位于面板背后的磁贴与搜索框 */
 .drawer {
+  --drawer-inset: 20px;
   position: fixed;
   /* 与齿轮按钮（top:14 / right:16）对齐：孔洞从齿轮位置**只向外长**，边缘不会反向收进来 */
   top: 14px;
@@ -490,6 +496,8 @@ button.tile-link {
   width: min(400px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
+  font-size: 12px;
+  line-height: 1.4;
   background: var(--ground-fill);
   background-attachment: fixed;
   border: 0;
@@ -501,29 +509,37 @@ button.tile-link {
 
 .drawer.open { pointer-events: auto; }
 
+.drawer button, .drawer input { font: inherit; }
+
 /* 标题行与齿轮同高：齿轮 38px 高、其顶边距视口 14px = 面板顶边，故标题行取 38px 居中 */
 .drawer-head {
   display: flex;
-  align-items: center;
+  flex: none;
   height: 38px;
-  padding: 0 62px 0 20px; /* 右侧给浮在面板之上的齿轮留位 */
-  border-bottom: 1px solid var(--border);
+  padding-inline: var(--drawer-inset);
 }
 
-.drawer-head h2 { margin: 0; font-size: 16px; }
+.drawer-head h2 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  margin: 0;
+  padding-right: 42px;
+  font-size: 16px;
+}
 
 .drawer-body {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 20px 24px;
+  scrollbar-gutter: stable;
+  padding: 6px var(--drawer-inset) 24px;
 }
 
-.set-group { padding: 14px 0 8px; border-bottom: 1px solid var(--border); }
-.set-group:last-child { border-bottom: 0; }
+.set-group { padding: 14px 0 8px; }
 
 .set-group h3 {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: inherit;
   font-weight: 600;
   letter-spacing: 0.12em;
   color: var(--text-dim);
@@ -537,32 +553,42 @@ button.tile-link {
   padding: 10px 0;
 }
 
-.set-row.col { flex-direction: column; align-items: stretch; gap: 8px; }
+.text-row { align-items: baseline; }
+.text-row > .set-label { flex: 0 0 6em; white-space: nowrap; }
 
-.set-label { font-size: 14px; }
-
-.set-label em {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--text-dim);
-  margin-left: 4px;
-}
-
-.set-row input:where(:not([type="checkbox"])) {
-  padding: 8px 12px;
-  font-size: 14px;
+.set-row input:where([type="text"], [type="password"]) {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 5px;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
   outline: 0;
 }
 
-.set-row input:where(:not([type="checkbox"])):focus { border-color: var(--text-dim); }
+.set-row input:where([type="text"], [type="password"]):focus { box-shadow: 0 1px currentColor; }
 
 .set-actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
 
-/* 颜色选择器（上下表面背景色 / 光照颜色） */
+.set-action {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.set-action.danger-text { color: var(--offline); }
+.set-action.warn { font-weight: 600; }
+.set-action:disabled { opacity: 0.5; cursor: default; }
+
+/* 颜色选择器与重置按钮 */
+.color-controls { display: flex; align-items: center; gap: 8px; }
+
 input[type="color"] {
   width: 40px;
   height: 26px;
@@ -576,30 +602,51 @@ input[type="color"] {
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
 input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
 
-/* 滑杆行（光照参数）。⚠ range 必须排除 `.set-row input` 的 padding/border/background：那些内边距会把 range 的**内容盒**向内缩
-   12px，拇指也就只能停在离两端 12px 处（表现为「滑块滑不到左右两端」），外层还会多出一个方框。两者特异性相同，靠**书写顺序**取胜（range 规则在后），改动顺序时当心 */
-.range-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+/* 光照滑块沿用原生交互，轨道分界按滑块的实际行程对准竖标中心。 */
+.range-row > .set-label { flex: 0 0 4em; white-space: nowrap; }
 
-.range-label { font-size: 12px; color: var(--text-dim); flex: none; }
-
-.range-val { font-size: 12px; color: var(--text-dim); min-width: 3.5em; text-align: right; }
+.range-val { flex: 0 0 3.75em; color: var(--text-dim); text-align: right; }
 
 input[type="range"] {
+  --range-thumb-width: 4px;
+  --range-progress: 0;
+  --range-fill: calc(var(--range-thumb-width) / 2 + (100% - var(--range-thumb-width)) * var(--range-progress));
+  appearance: none;
   flex: 1;
   min-width: 0;
   width: 100%;
-  height: 18px;
+  height: 24px;
   margin: 0;
   padding: 0;
   background: none;
   border: 0;
-  accent-color: var(--text-dim);
   cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background:
+    linear-gradient(var(--highlight-2), var(--highlight-2)) left center / var(--range-fill) 2px no-repeat,
+    linear-gradient(var(--range-track), var(--range-track)) center / 100% 1px no-repeat;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--range-thumb-width);
+  height: 14px;
+  margin-top: -6px;
+  background: var(--highlight-2);
+  border: 0;
+  border-radius: 1px;
+}
+
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 1px solid var(--highlight-2);
+  outline-offset: 2px;
 }
 
 .set-hint {
   margin: 8px 0 4px;
-  font-size: 12px;
   line-height: 1.7;
   color: var(--text-dim);
 }
@@ -616,6 +663,7 @@ input[type="range"] {
 .about-link a {
   color: var(--text);
   text-decoration: underline;
+  text-decoration-color: var(--highlight-2);
   margin-left: 4px;
 }
 
@@ -711,16 +759,9 @@ input[type="range"] {
   border-color: var(--border);
 }
 
-.btn.ghost.warn { color: var(--offline); border-color: var(--offline); }
-
 .btn.danger {
   color: var(--offline);
   background: transparent;
-  border-color: color-mix(in srgb, var(--offline) 45%, transparent);
-}
-
-.btn.ghost.danger-text {
-  color: var(--offline);
   border-color: color-mix(in srgb, var(--offline) 45%, transparent);
 }
 
@@ -811,7 +852,7 @@ input[type="range"] {
   box-shadow: none;
 }
 
-/* ---------- 磁贴上层装饰（标题 / 新建虚线框 / 引擎边框） ---------- */
+/* ---------- 磁贴上层装饰（标题 / 悬停边框 / 新建虚线框 / 引擎边框） ---------- */
 
 #tile-decor {
   position: fixed;
@@ -819,6 +860,33 @@ input[type="range"] {
   z-index: 4;
   pointer-events: none;
 }
+
+.tile-hover-frame {
+  position: absolute;
+  fill: none;
+  stroke: var(--highlight-1);
+  pointer-events: none;
+}
+
+@property --tile-stroke-start {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --tile-stroke-end {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.tile-hover-frame path {
+  stroke-dasharray: max(0, calc(var(--tile-stroke-end) - var(--tile-stroke-start))) 2;
+  stroke-dashoffset: calc(-1px * var(--tile-stroke-start));
+}
+
+/* 完成后用连续描边消除路径首尾的接缝。 */
+.tile-hover-frame.drawn path { stroke-dasharray: none; }
 
 /* 磁贴名称（绘制在上层板材之上）：本身就是**编辑入口** —— 悬停时文字变深 + 下划线，右侧滑出铅笔符号；点击调 EHP.shortcuts.edit(id)（⚠ 传 id
    而不是对象/元素，磁贴重渲染后旧引用一律失效） */
@@ -877,18 +945,15 @@ input[type="range"] {
   position: absolute;
   display: grid;
   place-items: center;
-  border: 1.5px dashed color-mix(in srgb, var(--sheet-text) 28%, transparent);
+  border: 1.5px dashed currentColor;
   border-radius: 13px;
   color: var(--sheet-text-dim);
   font-size: 22px;
   font-weight: 300;
-  transition: border-color 0.15s, color 0.15s;
+  transition: color 0.15s;
 }
 
-.tile-add-decor.hover {
-  border-color: color-mix(in srgb, var(--sheet-text) 60%, transparent);
-  color: var(--sheet-text);
-}
+.tile-add-decor.hover { color: var(--sheet-text); }
 
 /* ---------- 响应式 ---------- */
 

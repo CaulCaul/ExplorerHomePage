@@ -1,6 +1,5 @@
-/* Explorer Home Page — 设置抽屉：上下表面背景色 / 签名 / 提示语 / 光照 / 数据管理
- * 配色由 JS 注入 --sheet-bg（上表面粗布色）与 --ground-bg；界面明暗（data-tone）按**下表面**颜色的
- * 明度自动切换，上表面文字（data-sheet-tone）按**上表面**颜色的明度切换 —— 所以任意背景色下都读得清；
+/* Explorer Home Page — 设置抽屉：配色 / 签名 / 提示语 / 光照 / 数据管理
+ * 主页和设置使用各自的高亮色，重置时恢复默认配色。
  * 光照参数全部交给 holes.js 按物理几何推导（圆盘光源直径 / 光源高度 / 层间距 / 环境光等）。
  */
 (function () {
@@ -8,12 +7,22 @@
 
   const EHP = window.EHP;
   const KEY = EHP.storage.KEY;
+  const defaults = EHP.storage.DEFAULT_SETTINGS;
 
   const drawer = document.getElementById('drawer');
   const backdrop = document.getElementById('drawer-backdrop');
   const settingsBtn = document.getElementById('settings-btn');
-  const sheetColorInput = document.getElementById('sheet-color');
-  const groundBgInput = document.getElementById('ground-bg');
+  const appearanceColors = [
+    { key: 'sheetColor', input: document.getElementById('sheet-color'), variable: '--sheet-bg' },
+    { key: 'groundBg', input: document.getElementById('ground-bg'), variable: '--ground-bg' },
+    { key: 'textColor', input: document.getElementById('text-color'), variable: '--text' },
+    { key: 'highlightColor1', input: document.getElementById('highlight-color-1'), variable: '--highlight-1' },
+    { key: 'highlightColor2', input: document.getElementById('highlight-color-2'), variable: '--highlight-2' }
+  ];
+  const colorResets = [
+    { button: document.getElementById('text-color-reset'), keys: ['textColor'] },
+    { button: document.getElementById('highlight-colors-reset'), keys: ['highlightColor1', 'highlightColor2'] }
+  ];
   const wordmarkInput = document.getElementById('wordmark-input');
   const wordmarkEl = document.getElementById('wordmark');
   const placeholderInput = document.getElementById('placeholder-input');
@@ -29,6 +38,7 @@
   const lightGapVal = document.getElementById('light-gap-val');
   const lightAmbient = document.getElementById('light-ambient');
   const lightAmbientVal = document.getElementById('light-ambient-val');
+  const lightRanges = [lightDiameter, lightIntensity, lightHeight, lightGap, lightAmbient];
   const campusForm = document.getElementById('campus-credentials-form');
   const campusUsername = document.getElementById('campus-username');
   const campusPassword = document.getElementById('campus-password');
@@ -39,15 +49,15 @@
   const btnClear = document.getElementById('btn-clear-history');
   const fileInput = document.getElementById('import-file');
 
-  let settings = EHP.storage.DEFAULT_SETTINGS;
+  let settings = defaults;
   let toastTimer = null;
-  let wordmarkTimer = null;
-  let placeholderTimer = null;
-  let lightSaveTimer = null;
+  let settingsSaveTimer = null;
+  let pendingSettings = {};
+  let saving = Promise.resolve();
 
   /* ---------- 应用到页面 ---------- */
 
-  /* 相对亮度（sRGB → 线性，WCAG 公式）：用来判断某个背景色该配深字还是浅字 */
+  /* 计算 sRGB 相对亮度，供下表面的状态色和轨道灰线配色使用。 */
   function hexLum(hex) {
     const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
     if (!m) return 1;
@@ -58,15 +68,14 @@
     return 0.2126 * lin(1) + 0.7152 * lin(2) + 0.0722 * lin(3);
   }
 
-  /* 背景色 + 自动明暗：
-     · 界面（设置面板/搜索框/角标/齿轮/浮层）画在下表面 → 明暗取**下表面**颜色
-     · 签名/名称/引擎边框画在上表面 → 明暗取**上表面**颜色 */
+  /* 状态色和滑块灰线的明暗按下表面底色选择。 */
   function applyAppearance() {
     const root = document.documentElement;
-    root.style.setProperty('--ground-bg', settings.groundBg);
-    root.style.setProperty('--sheet-bg', settings.sheetColor);
+    for (const { key, input, variable } of appearanceColors) {
+      root.style.setProperty(variable, settings[key]);
+      input.value = settings[key];
+    }
     root.dataset.tone = hexLum(settings.groundBg) < 0.2 ? 'dark' : 'light';
-    root.dataset.sheetTone = hexLum(settings.sheetColor) < 0.2 ? 'dark' : 'light';
   }
 
   function applyWordmark() {
@@ -79,7 +88,7 @@
 
   function applyPlaceholder() {
     const text = (settings.placeholder || '').trim();
-    searchInput.placeholder = text || EHP.storage.DEFAULT_SETTINGS.placeholder;
+    searchInput.placeholder = text || defaults.placeholder;
   }
 
   /* 光照：一切由物理几何推导（圆盘剖面 / 半影宽度），此处只把参数推给 holes.js */
@@ -107,8 +116,32 @@
     applyLight();
   }
 
-  async function save() {
-    await EHP.storage.set(KEY.settings, settings);
+  function mergeSettingsPatch(base, patch) {
+    return { ...base, ...patch, light: { ...base.light, ...patch.light } };
+  }
+
+  function save() {
+    clearTimeout(settingsSaveTimer);
+    saving = saving.then(async function () {
+      const patch = pendingSettings;
+      if (!Object.keys(patch).length) return true;
+      pendingSettings = {};
+      try {
+        await EHP.storage.updateSettings(patch);
+        return true;
+      } catch {
+        pendingSettings = mergeSettingsPatch(patch, pendingSettings);
+        showToast('无法保存设置，请重试');
+        return false;
+      }
+    });
+    return saving;
+  }
+
+  function saveDebounced(patch) {
+    pendingSettings = mergeSettingsPatch(pendingSettings, patch);
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = setTimeout(save, 400);
   }
 
   /* ---------- 抽屉开合 ---------- */
@@ -188,7 +221,7 @@
       '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
   }
 
-  /* 危险操作二次确认：第一次点击变红提示，3 秒内再点执行 */
+  /* 危险操作二次确认。第一次显示确认提示，3 秒内再点执行。 */
   function armConfirm(btn, label, fn) {
     let armed = false;
     let timer = null;
@@ -218,6 +251,7 @@
 
   function bindDataActions() {
     btnExport.addEventListener('click', async function () {
+      if (!(await save())) return;
       const data = await EHP.storage.exportData();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -241,6 +275,7 @@
       if (!f) return;
       try {
         const obj = JSON.parse(await f.text());
+        if (!(await save())) return;
         await EHP.storage.importData(obj);
         location.reload();
       } catch (err) {
@@ -263,11 +298,11 @@
     lightHeightVal.textContent = String(L.height);
     lightGapVal.textContent = String(L.gap);
     lightAmbientVal.textContent = L.ambient + '%';
-  }
-
-  function saveLightDebounced() {
-    clearTimeout(lightSaveTimer);
-    lightSaveTimer = setTimeout(save, 400);
+    for (const input of lightRanges) {
+      const min = Number(input.min);
+      const progress = (input.valueAsNumber - min) / (Number(input.max) - min);
+      input.style.setProperty('--range-progress', progress);
+    }
   }
 
   function bind() {
@@ -278,76 +313,83 @@
     });
     backdrop.addEventListener('mousedown', closeDrawer);
 
-    /* 上下表面配色：即时生效（文字明暗自动跟随），防抖写盘 */
-    sheetColorInput.addEventListener('input', function () {
-      settings.sheetColor = sheetColorInput.value;
-      applyAppearance();
-      saveLightDebounced();
-    });
-
-    groundBgInput.addEventListener('input', function () {
-      settings.groundBg = groundBgInput.value;
-      applyAppearance();
-      saveLightDebounced();
-    });
+    /* 取色即时预览，确认选择时保存。 */
+    for (const { key, input } of appearanceColors) {
+      input.addEventListener('input', function () {
+        settings[key] = input.value;
+        applyAppearance();
+        saveDebounced({ [key]: settings[key] });
+      });
+      input.addEventListener('change', save);
+    }
+    for (const { button, keys } of colorResets) {
+      button.addEventListener('click', function () {
+        const patch = Object.fromEntries(keys.map(key => [key, defaults[key]]));
+        Object.assign(settings, patch);
+        applyAppearance();
+        saveDebounced(patch);
+        return save();
+      });
+    }
 
     /* 签名 / 提示语：即时预览，防抖写盘 */
     wordmarkInput.addEventListener('input', function () {
       settings.wordmark = wordmarkInput.value;
       applyWordmark();
-      clearTimeout(wordmarkTimer);
-      wordmarkTimer = setTimeout(save, 300);
+      saveDebounced({ wordmark: settings.wordmark });
     });
 
     placeholderInput.addEventListener('input', function () {
       settings.placeholder = placeholderInput.value;
       applyPlaceholder();
-      clearTimeout(placeholderTimer);
-      placeholderTimer = setTimeout(save, 300);
+      saveDebounced({ placeholder: settings.placeholder });
     });
 
     /* 光照：光色 / 光源直径 / 光源强度 / 光源高度 / 层间距 / 环境光 —— 全部即时生效 */
     lightColor.addEventListener('input', function () {
       settings.light.color = lightColor.value;
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { color: settings.light.color } });
     });
 
     lightDiameter.addEventListener('input', function () {
       settings.light.diameter = Number(lightDiameter.value);
       syncLightLabels();
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { diameter: settings.light.diameter } });
     });
 
     lightIntensity.addEventListener('input', function () {
       settings.light.intensity = Number(lightIntensity.value) / 100;
       syncLightLabels();
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { intensity: settings.light.intensity } });
     });
 
     lightHeight.addEventListener('input', function () {
       settings.light.height = Number(lightHeight.value);
       syncLightLabels();
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { height: settings.light.height } });
     });
 
     lightGap.addEventListener('input', function () {
       settings.light.gap = Number(lightGap.value);
       syncLightLabels();
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { gap: settings.light.gap } });
     });
 
     lightAmbient.addEventListener('input', function () {
       settings.light.ambient = Number(lightAmbient.value);
       syncLightLabels();
       applyLight();
-      saveLightDebounced();
+      saveDebounced({ light: { ambient: settings.light.ambient } });
     });
 
+    for (const input of [wordmarkInput, placeholderInput, lightColor, ...lightRanges]) {
+      input.addEventListener('change', save);
+    }
     bindCampusCredentials();
     bindDataActions();
   }
@@ -357,8 +399,6 @@
     settings = EHP.storage.sanitizeSettings(await EHP.storage.get(KEY.settings, {}));
     applyAll();
     bind();
-    sheetColorInput.value = settings.sheetColor;
-    groundBgInput.value = settings.groundBg;
     wordmarkInput.value = settings.wordmark;
     placeholderInput.value = settings.placeholder;
     lightColor.value = settings.light.color;

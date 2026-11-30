@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-tone="light" data-sheet-tone="light">
+<html lang="zh-CN" data-tone="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -18,8 +18,37 @@
   </div>
   <!-- 上层板材：单一颜色的板材，由 holes.js 挖孔 -->
   <div id="wall-layer"></div>
-  <!-- 上层装饰：磁贴标题、新建虚线框、引擎边框（绘制在板材之上） -->
-  <div id="tile-decor"></div>
+  <!-- 上层装饰：磁贴标题与悬停边框、新建虚线框、引擎边框与轮廓 -->
+  <div id="tile-decor">
+    <div id="engine-outlines" aria-hidden="true">
+      <!-- 描边沿同一视口下彩色图标的外边界，省略色块接缝。 -->
+      <svg class="engine-outline" data-engine="bing" viewBox="0 0 256 388" width="0" height="0">
+        <path d="M.1 294.7 V13
+          C.4 5.9 6.8 0 15 0 C20.6 0 23.2 2.1 28.62 5.84
+          L66.03 31.71 C80.3 41.56 88.16 51.34 89.31 68.16
+          L89.5 314.72 L205.65 242.72 C198.1 239.6 189.1 236.8 179.64 234
+          C163.16 229.12 157.32 227.16 150.83 220.48 C145.53 215.03 144.05 211.09 141.2 203.8
+          L123.33 157.7 C116.2 139.34 116.13 139.12 116.35 135.98
+          C116.85 128.67 122.29 122.88 129.42 122.05 C133.7 121.55 135.4 121.98 141.3 125.05
+          L200.55 156.2 C228.21 171.3 247.85 198.15 253.99 229.26
+          C257.15 245.23 256.57 262.11 252.33 277.83 C248.83 290.82 241.97 305.14 235.23 313.52
+          C229.17 321.1 220.55 329.14 209.6 336.1 L154.4 371
+          C137.5 381.74 120 387.3 100.5 387.3 C54.1 387.3 15.4 357.3 3.75 315.3
+          C1.78 308.18 .52 301.31 .1 294.7 Z" />
+      </svg>
+      <svg class="engine-outline" data-engine="google" viewBox="0 0 256 262" width="0" height="0">
+        <path d="M255.878 133.451 c0-10.734-.871-18.567-2.756-26.69
+          H130.55 v48.448 h71.947 c-1.45 12.04-9.283 30.172-26.69 42.356
+          C164.783 205.253 149.987 210.62 130.55 210.62 C96.027 210.62 66.726 187.847 56.281 156.37
+          C53.525 148.247 51.93 139.543 51.93 130.55 C51.93 121.556 53.525 112.853 56.136 104.73
+          C66.726 73.253 96.027 50.479 130.55 50.479 c24.514 0 41.05 10.589 50.479 19.438
+          l36.844-35.974 C195.245 12.91 165.798 0 130.55 0 C79.49 0 35.393 29.301 13.925 71.947
+          C5.077 89.644 0 109.517 0 130.55 s5.077 40.905 13.925 58.602
+          C35.393 231.798 79.49 261.1 130.55 261.1 c35.248 0 64.839-11.605 86.453-31.622
+          c24.659-22.774 38.875-56.282 38.875-96.027 Z" />
+      </svg>
+    </div>
+  </div>
   <!-- 上表面光照：乘在板材与上层装饰之上（被 #hole-mask 裁掉孔洞，孔内由下表面光照负责） -->
   <div id="sheet-lit" class="light-layer"><div id="sheet-light-field" class="light-field"></div></div>
 
@@ -29,7 +58,7 @@
     <section class="search-area" aria-label="搜索">
       <!-- 引擎选择器：与搜索框**同高并列在左侧**，两个图标都渲染在下表面，
            上表面只有一个可滑动的孔洞（由 holes.js 依 data-active 挖出、滑动、并与搜索框同高）。
-           孔洞位置、外扩边框、未选中位置的标记全部由 JS 计算，此处只负责排布两个图标 -->
+           上表面轮廓用同一孔洞裁剪。此处只负责排布下表面的两个图标 -->
       <div class="engine-row" id="engine-row">
         <div class="engine-switch" id="engine-switch" data-active="bing" title="切换搜索引擎">
           <button type="button" data-engine="bing" aria-label="用必应搜索">
@@ -107,21 +136,36 @@
       <section class="set-group">
         <h3>外观</h3>
         <div class="set-row">
-          <span class="set-label">上表面颜色</span>
-          <input type="color" id="sheet-color" title="上表面（粗布）的颜色。文字明暗会按它的明度自动切换" />
+          <label class="set-label" for="sheet-color">上表面颜色</label>
+          <input type="color" id="sheet-color" />
         </div>
         <div class="set-row">
-          <span class="set-label">下表面背景色</span>
-          <input type="color" id="ground-bg" title="下表面的颜色。设置面板/搜索框/快捷方式/角标都画在这一层上，界面文字会按它的明暗自动切换" />
+          <label class="set-label" for="ground-bg">下表面背景色</label>
+          <input type="color" id="ground-bg" />
         </div>
-        <div class="set-row col">
+        <div class="set-row">
+          <label class="set-label" for="text-color">字体颜色</label>
+          <div class="color-controls">
+            <button type="button" class="set-action" id="text-color-reset" aria-label="重置字体颜色">重置</button>
+            <input type="color" id="text-color" />
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label" id="highlight-colors-label">高亮颜色</span>
+          <div class="color-controls" role="group" aria-labelledby="highlight-colors-label">
+            <button type="button" class="set-action" id="highlight-colors-reset" aria-label="重置两种高亮颜色">重置</button>
+            <input type="color" id="highlight-color-1" aria-label="高亮颜色 1（主页）" title="高亮颜色 1（主页）" />
+            <input type="color" id="highlight-color-2" aria-label="高亮颜色 2（设置）" title="高亮颜色 2（设置）" />
+          </div>
+        </div>
+        <label class="set-row text-row" for="wordmark-input">
           <span class="set-label">签名文字</span>
           <input id="wordmark-input" type="text" maxlength="30" placeholder="例如：EXPLORER HOME" />
-        </div>
-        <div class="set-row col">
+        </label>
+        <label class="set-row text-row" for="placeholder-input">
           <span class="set-label">搜索框提示语</span>
           <input id="placeholder-input" type="text" maxlength="60" placeholder="What shall we explore?" />
-        </div>
+        </label>
       </section>
       <section class="set-group">
         <h3>光照</h3>
@@ -129,56 +173,46 @@
           <span class="set-label">光色</span>
           <input type="color" id="light-color" title="光源的光谱：光照会逐通道乘到画面上。光色越暗光越弱，纯黑 = 没有直射光（全屏只剩环境光）；纯红 = 只照亮红通道" />
         </div>
-        <div class="set-row col">
-          <span class="set-label">光源直径</span>
-          <div class="range-row">
-            <input type="range" id="light-diameter" min="200" max="1200" step="20" />
-            <span class="range-val" id="light-diameter-val">700px</span>
-          </div>
+        <div class="set-row range-row">
+          <label class="set-label" for="light-diameter">光源直径</label>
+          <input type="range" id="light-diameter" min="200" max="1200" step="20" />
+          <span class="range-val" id="light-diameter-val">700px</span>
         </div>
-        <div class="set-row col">
-          <span class="set-label">光源强度</span>
-          <div class="range-row">
-            <input type="range" id="light-intensity" min="10" max="100" step="5" />
-            <span class="range-val" id="light-intensity-val">50%</span>
-          </div>
+        <div class="set-row range-row">
+          <label class="set-label" for="light-intensity">光源强度</label>
+          <input type="range" id="light-intensity" min="10" max="100" step="5" />
+          <span class="range-val" id="light-intensity-val">50%</span>
         </div>
-        <div class="set-row col">
-          <span class="set-label">光源高度</span>
-          <div class="range-row">
-            <input type="range" id="light-height" min="1" max="50" step="1" />
-            <span class="range-val" id="light-height-val">10</span>
-          </div>
+        <div class="set-row range-row">
+          <label class="set-label" for="light-height">光源高度</label>
+          <input type="range" id="light-height" min="1" max="50" step="1" />
+          <span class="range-val" id="light-height-val">10</span>
         </div>
-        <div class="set-row col">
-          <span class="set-label">层间距</span>
-          <div class="range-row">
-            <input type="range" id="light-gap" min="0.1" max="5" step="0.1" />
-            <span class="range-val" id="light-gap-val">1</span>
-          </div>
+        <div class="set-row range-row">
+          <label class="set-label" for="light-gap">层间距</label>
+          <input type="range" id="light-gap" min="0.1" max="5" step="0.1" />
+          <span class="range-val" id="light-gap-val">1</span>
         </div>
-        <div class="set-row col">
-          <span class="set-label">环境光</span>
-          <div class="range-row">
-            <input type="range" id="light-ambient" min="0" max="60" step="5" />
-            <span class="range-val" id="light-ambient-val">30%</span>
-          </div>
+        <div class="set-row range-row">
+          <label class="set-label" for="light-ambient">环境光</label>
+          <input type="range" id="light-ambient" min="0" max="60" step="5" />
+          <span class="range-val" id="light-ambient-val">30%</span>
         </div>
       </section>
       <section class="set-group">
-        <h3>网络</h3>
+        <h3>自动登录</h3>
         <form id="campus-credentials-form" autocomplete="off">
-          <label class="set-row col" for="campus-username">
-            <span class="set-label">清华校园网账号</span>
+          <label class="set-row text-row" for="campus-username">
+            <span class="set-label">账号</span>
             <input type="text" id="campus-username" spellcheck="false" />
           </label>
-          <label class="set-row col" for="campus-password">
-            <span class="set-label">清华校园网密码</span>
+          <label class="set-row text-row" for="campus-password">
+            <span class="set-label">密码</span>
             <input type="password" id="campus-password" placeholder="输入校园网密码" />
           </label>
           <div class="set-actions">
-            <button type="submit" class="btn ghost" id="campus-save">保存凭据</button>
-            <button type="button" class="btn ghost danger-text" id="campus-clear">清除凭据</button>
+            <button type="submit" class="set-action" id="campus-save">保存凭据</button>
+            <button type="button" class="set-action danger-text" id="campus-clear">清除凭据</button>
           </div>
           <p class="set-hint">凭据以可读形式存于此 Edge 配置，仅用于校园网认证。</p>
         </form>
@@ -186,15 +220,15 @@
       <section class="set-group">
         <h3>数据</h3>
         <div class="set-actions">
-          <button type="button" class="btn ghost" id="btn-export">导出数据</button>
-          <button type="button" class="btn ghost" id="btn-import">导入数据</button>
-          <button type="button" class="btn ghost danger-text" id="btn-clear-history">清空历史</button>
+          <button type="button" class="set-action" id="btn-export">导出数据</button>
+          <button type="button" class="set-action" id="btn-import">导入数据</button>
+          <button type="button" class="set-action danger-text" id="btn-clear-history">清空历史</button>
         </div>
         <input type="file" id="import-file" accept="application/json,.json" hidden />
       </section>
       <section class="set-group">
         <h3>关于</h3>
-        <p class="set-hint">Explorer Home <span id="about-version">v2.1</span> · 浏览器主页扩展</p>
+        <p class="set-hint">Explorer Home <span id="about-version">v2.2</span> · 浏览器主页扩展</p>
         <p class="set-hint about-link">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>访问<a href="https://github.com/CaulCaul/ExplorerHomePage" target="_blank" rel="noreferrer">项目仓库</a></span>

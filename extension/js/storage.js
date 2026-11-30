@@ -11,19 +11,22 @@
     engine: 'engine',          // 'bing' | 'google'
     shortcuts: 'shortcuts',    // [{ id, title, url }]
     history: 'searchHistory',  // [{ q, engine, ts }] 新→旧
-    iconCache: 'iconCache',    // { domain: dataURL }
+    iconCache: 'iconCache',    // { 页面地址或域名: dataURL }
     settings: 'settings'       // 外观与光照
   };
   const CAMPUS_CREDENTIALS = 'campusCredentials';
 
   const HISTORY_CAP = 1000;   // 最多保留 1000 条搜索历史
-  const ICON_CACHE_CAP = 150; // 图标缓存最多 150 个域名
+  const ICON_CACHE_CAP = 150; // 图标缓存最多 150 条
 
   const DEFAULT_SETTINGS = {
     wordmark: 'EXPLORER HOME', // 签名文字，空字符串则隐藏
     placeholder: 'What shall we explore?', // 搜索框提示语，空字符串恢复默认
     sheetColor: '#eef2f8',     // 上表面（粗布）颜色
     groundBg: '#eff3f9',       // 下表面背景色（透过孔洞看到的那一层）
+    textColor: '#5b697e',
+    highlightColor1: '#d485ff',
+    highlightColor2: '#f8b568',
     /* 光照：物理假设 = 一块平行于屏幕的均匀发光圆盘 + 微弱全局环境光
        color     光色（当作光谱逐通道相乘：越暗光越弱，纯黑 = 无直射光）
        diameter  圆盘直径(px, 200–1200)：决定受光剖面尺度与半影宽度
@@ -44,7 +47,7 @@
     const l = s.light && typeof s.light === 'object' ? s.light : {};
     const D = DEFAULT_SETTINGS.light;
     const num = function (v, d) { return typeof v === 'number' && isFinite(v) ? v : d; };
-    const hex = function (v, d) { return /^#[0-9a-f]{6}$/i.test(v) ? v : d; };
+    const hex = function (v, d) { return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d; };
     const dark = s.theme === 'dark'; /* 旧版主题开关 → 迁移为深色配色 */
     /* 上表面颜色：旧版双色砖块统一取"颜色 1"，更旧的单一 sheetBg 直接用 */
     const legacySheet = hex(s.sheetColor, hex(s.sheetBg1, hex(s.sheetBg, dark ? '#161f3a' : DEFAULT_SETTINGS.sheetColor)));
@@ -53,6 +56,9 @@
       placeholder: typeof s.placeholder === 'string' ? s.placeholder.slice(0, 60) : DEFAULT_SETTINGS.placeholder,
       sheetColor: legacySheet,
       groundBg: hex(s.groundBg, dark ? '#0f172a' : DEFAULT_SETTINGS.groundBg),
+      textColor: hex(s.textColor, DEFAULT_SETTINGS.textColor),
+      highlightColor1: hex(s.highlightColor1, hex(s.highlightColor, DEFAULT_SETTINGS.highlightColor1)),
+      highlightColor2: hex(s.highlightColor2, DEFAULT_SETTINGS.highlightColor2),
       light: {
         color: hex(l.color, hex(g.color, D.color)),
         diameter: Math.min(1200, Math.max(200, Math.round(num(l.diameter, num(g.size, D.diameter))))),
@@ -86,6 +92,17 @@
     const patch = {};
     patch[key] = value;
     await chrome.storage.local.set(patch);
+  }
+
+  /* 按字段合并，避免另一个标签页保存旧颜色或旧光照参数。 */
+  function updateSettings(patch) {
+    return navigator.locks.request(KEY.settings, async function () {
+      const current = sanitizeSettings(await get(KEY.settings, {}));
+      await set(KEY.settings, {
+        ...current, ...patch,
+        light: { ...current.light, ...patch.light }
+      });
+    });
   }
 
   function getCampusCredentials() {
@@ -152,7 +169,7 @@
   }
 
   async function exportData() {
-    const all = await getAll();
+    const all = await navigator.locks.request(KEY.settings, { mode: 'shared' }, getAll);
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -197,12 +214,14 @@
       })
       .slice(0, HISTORY_CAP);
     const settings = sanitizeSettings(obj.settings);
-    await navigator.locks.request(KEY.history, () => chrome.storage.local.set({
-      shortcuts: shortcuts,
-      searchHistory: history,
-      engine: obj.engine,
-      settings: settings
-    }));
+    await navigator.locks.request(KEY.history, () =>
+      navigator.locks.request(KEY.settings, () => chrome.storage.local.set({
+        shortcuts: shortcuts,
+        searchHistory: history,
+        engine: obj.engine,
+        settings: settings
+      }))
+    );
   }
 
   EHP.storage = {
@@ -215,6 +234,7 @@
     getAll: getAll,
     get: get,
     set: set,
+    updateSettings: updateSettings,
     getCampusCredentials: getCampusCredentials,
     saveCampusCredentials: saveCampusCredentials,
     clearCampusCredentials: clearCampusCredentials,

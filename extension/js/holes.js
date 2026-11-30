@@ -19,7 +19,7 @@
  *   偏移上限取视口对角线的一半（旧版固定 120px 会导致远处的角标透光区不再移动）。
  *
  * 渲染：光斑和未触及偏移上限的孔洞投影可独立平移。高斯模糊应用在平移前的透光区并集上。
- * 悬停：用缓存的名称 rect 做命中测试。
+ * 悬停命中按名称的缓存 rect 和图标孔位分别计算。
  */
 (function () {
   'use strict';
@@ -57,6 +57,7 @@
   let engineShown = null;    /* 当前显示的几何（滑动插值） */
   let engineRaf = null;
   let engineFrame = null;    /* 上表面外扩边框（与搜索框同高，框住两个图标） */
+  const engineOutlines = document.getElementById('engine-outlines');
   let engineSnap = false;    /* 下一次更新直接落位（不播放滑动动画）：用于首次加载 */
 
   /* 共用一个展开进度，跨屏时可按新的齿轮和面板尺寸重建当前帧。 */
@@ -241,7 +242,118 @@
 
   /* ---------- 磁贴：装饰在上层，图标各自挖孔 ---------- */
 
-  const tiles = {}; /* id → {hole, title, name, tileEl, titleHit} */
+  const tiles = {};
+  const TILE_HOVER_DELAY = 150;
+  const TILE_FRAME_DURATION = 300;
+  const TILE_FRAME_STROKE = 1;
+  const REVEAL_STROKE = [{ '--tile-stroke-end': '0' }, { '--tile-stroke-end': '1' }];
+  const ERASE_STROKE = [{ '--tile-stroke-start': '0' }, { '--tile-stroke-start': '1' }];
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let tileFrameGap = 0;
+  let frameHoverId = null;
+  let frameHoverTimer = null;
+
+  function positionTileFrame(t) {
+    const { x, y, w, h, rx } = t.hole.base;
+    const { el, path } = t.frame;
+    const outset = tileFrameGap + TILE_FRAME_STROKE;
+    const half = TILE_FRAME_STROKE / 2;
+    const left = x - outset;
+    const top = y - outset;
+    const width = w + outset * 2;
+    const height = h + outset * 2;
+    const right = width - half;
+    const bottom = height - half;
+    const radius = rx + tileFrameGap + half;
+    const tangent = half + radius;
+    const corner = tangent - radius * Math.SQRT1_2;
+    const arc = `A ${radius} ${radius} 0 0 0`;
+    /* 从左上圆角的中点起笔，逆时针沿与孔边等距的路径描画。 */
+    path.setAttribute('d', `M ${corner} ${corner} ${arc} ${half} ${tangent}
+      V ${bottom - radius} ${arc} ${tangent} ${bottom}
+      H ${right - radius} ${arc} ${right} ${bottom - radius}
+      V ${tangent} ${arc} ${right - radius} ${half}
+      H ${tangent} ${arc} ${corner} ${corner} Z`);
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    el.style.width = width + 'px';
+    el.style.height = height + 'px';
+    t.frame.bounds = { left, top, right: left + width, bottom: top + height };
+    el.style.visibility = decorIntersects(panelSpec.base, t.frame.bounds) ? 'hidden' : '';
+  }
+
+  function drawTileFrame(id) {
+    const t = tiles[id];
+    if (t.frame) return;
+    const icon = document.elementFromPoint(mouse.x, mouse.y)?.closest('.tile-icon');
+    if (icon?.closest('.tile') !== t.tileEl) {
+      setFrameHover(null);
+      return;
+    }
+    const el = document.createElementNS(NS, 'svg');
+    el.setAttribute('class', 'tile-hover-frame');
+    el.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('pathLength', '1');
+    path.setAttribute('stroke-width', TILE_FRAME_STROKE);
+    el.appendChild(path);
+    decor.prepend(el);
+    const draw = el.animate(REVEAL_STROKE, { duration: reducedMotion.matches ? 1 : TILE_FRAME_DURATION, fill: 'forwards' });
+    const frame = { el, path, draw, erase: null, bounds: null };
+    t.frame = frame;
+    positionTileFrame(t);
+    draw.onfinish = function () {
+      if (t.frame !== frame || frame.erase) return;
+      el.classList.add('drawn');
+      /* 画完时用最新坐标判断，鼠标移开后立即擦除。 */
+      applyHover();
+      if (frameHoverId !== id) eraseTileFrame(id);
+    };
+  }
+
+  function removeTileFrame(t) {
+    const frame = t.frame;
+    if (!frame) return;
+    t.frame = null;
+    frame.draw.cancel();
+    if (frame.erase) frame.erase.cancel();
+    frame.el.remove();
+  }
+
+  function eraseTileFrame(id) {
+    const t = tiles[id];
+    const frame = t.frame;
+    if (!frame || frame.erase || frame.draw.playState !== 'finished') return;
+    if (reducedMotion.matches) {
+      removeTileFrame(t);
+      return;
+    }
+    /* 擦除从起笔处沿描画方向推进。 */
+    frame.el.classList.remove('drawn');
+    frame.erase = frame.el.animate(ERASE_STROKE, { duration: TILE_FRAME_DURATION, fill: 'forwards' });
+    frame.erase.onfinish = function () {
+      if (t.frame !== frame) return;
+      removeTileFrame(t);
+      applyHover();
+      if (frameHoverId === id && frameHoverTimer === null) drawTileFrame(id);
+    };
+  }
+
+  function setFrameHover(id) {
+    if (id === frameHoverId) return;
+    clearTimeout(frameHoverTimer);
+    frameHoverTimer = null;
+    const previous = frameHoverId;
+    frameHoverId = id;
+    if (previous !== null) eraseTileFrame(previous);
+    if (id === null) return;
+    frameHoverTimer = setTimeout(function () {
+      applyHover();
+      if (frameHoverId !== id) return;
+      frameHoverTimer = null;
+      drawTileFrame(id);
+    }, TILE_HOVER_DELAY);
+  }
 
   function createTileDecor(id, tileEl) {
     const title = document.createElement('div');
@@ -262,13 +374,15 @@
     });
     decor.appendChild(title);
     tiles[id] = {
-      hole: newHole(), title: title, name: name, tileEl: tileEl, titleHit: null
+      hole: newHole(), title: title, name: name, tileEl: tileEl, titleHit: null, frame: null
     };
   }
 
   function destroyTileDecor(id) {
     const t = tiles[id];
     if (!t) return;
+    removeTileFrame(t);
+    if (frameHoverId === id) setFrameHover(null);
     sheetHoles.removeChild(t.hole.sheetRect);
     patches.removeChild(t.hole.patchRect);
     decor.removeChild(t.title);
@@ -301,6 +415,10 @@
     const slotEl = t.tileEl.querySelector('.tile-title');
     if (iconEl) {
       setHole(t.hole, iconEl.getBoundingClientRect(), TILE_RX);
+      if (t.frame) {
+        if (t.hole.base) positionTileFrame(t);
+        else removeTileFrame(t);
+      }
     }
     if (slotEl) {
       const sr = slotEl.getBoundingClientRect();
@@ -363,7 +481,7 @@
 
   /* seen = 光标是否出现过（决定受光点是否居中：开页还没动鼠标时用画面中心）
      away = 指针当前是否在窗口之外（此时**保持离开前的光影**，只是不再参与悬停命中） */
-  const mouse = { x: -1e5, y: -1e5, seen: false, away: false };
+  const mouse = { x: -1e5, y: -1e5, seen: false, away: false, dragging: false };
   let mouseRaf = null;
   let hoverId = null;
   let addHover = false;
@@ -441,16 +559,26 @@
     return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
 
-  /* 悬停：**只有指向名称**才进入悬停态（图标上不播编辑动画，
-     否则鼠标只是路过图标就会闪出下划线与铅笔）。
+  function inTileIcon(t) {
+    const b = t.hole.base;
+    return !!b && mouse.x >= b.x && mouse.x < b.x + b.w &&
+      mouse.y >= b.y && mouse.y < b.y + b.h;
+  }
+
+  /* 名称命中控制编辑提示，图标孔位命中控制悬停边框。
      ⚠ 指针在窗口外时必须直接清空命中：布局变化（缩放/滚动/磁贴重排）也会调用本函数，
      否则会拿"离开前留下的旧坐标"重新点亮某个名称 —— 指针明明不在窗口里，铅笔却冒出来。 */
   function applyHover() {
-    if (mouse.away) { resetHover(); return; }
+    if (mouse.away || document.hidden) { resetHover(); return; }
     let hit = null;
+    let frameHitId = null;
+    const canDrawFrame = !mouse.dragging && !panelOpen && !panelProgress;
     Object.keys(tiles).forEach(function (id) {
-      if (inRect(tiles[id].titleHit, mouse.x, mouse.y)) hit = id;
+      const t = tiles[id];
+      if (inRect(t.titleHit, mouse.x, mouse.y)) hit = id;
+      if (canDrawFrame && inTileIcon(t)) frameHitId = id;
     });
+    setFrameHover(frameHitId);
     if (hit !== hoverId) {
       if (hoverId !== null && tiles[hoverId]) setTileHover(hoverId, false);
       hoverId = hit;
@@ -479,10 +607,13 @@
     mouse.y = e.clientY;
     mouse.seen = true;
     mouse.away = false;
+    /* 每次移出图标都重置计时，包括同一帧内移出又移回。 */
+    if (frameHoverId !== null && !inTileIcon(tiles[frameHoverId])) setFrameHover(null);
     scheduleMouseDriven();
   });
 
   function resetHover() {
+    setFrameHover(null);
     if (hoverId !== null && tiles[hoverId]) setTileHover(hoverId, false);
     hoverId = null;
     if (addHover) {
@@ -503,9 +634,18 @@
 
   document.addEventListener('mouseleave', clearPointer);
   window.addEventListener('blur', clearPointer);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) clearPointer();
+  });
   /* 拖拽期间没有 mousemove，避免悬停态残留 */
-  document.addEventListener('dragstart', resetHover);
-  document.addEventListener('dragend', scheduleMouseDriven);
+  document.addEventListener('dragstart', function () {
+    mouse.dragging = true;
+    resetHover();
+  });
+  document.addEventListener('dragend', function () {
+    mouse.dragging = false;
+    scheduleMouseDriven();
+  });
 
   function setTileHover(id, on) {
     const t = tiles[id];
@@ -545,11 +685,24 @@
     if (!near) engineRaf = requestAnimationFrame(engineTick);
   }
 
+  /* 上表面轮廓与下表面图标对齐，用同一份孔洞蒙版裁剪。 */
+  function positionEngineOutlines(btns) {
+    for (const btn of btns) {
+      const outline = engineOutlines.querySelector('[data-engine="' + btn.dataset.engine + '"]');
+      const r = btn.querySelector('svg').getBoundingClientRect();
+      outline.style.left = r.left + 'px';
+      outline.style.top = r.top + 'px';
+      outline.style.width = r.width + 'px';
+      outline.style.height = r.height + 'px';
+    }
+  }
+
   function updateEngine() {
     const sw = document.getElementById('engine-switch');
     if (!sw) return;
     const btns = sw.querySelectorAll('button[data-engine]');
     if (btns.length < 2) return;
+    positionEngineOutlines(btns);
     const a = btns[0].getBoundingClientRect();
     const b = btns[1].getBoundingClientRect();
     const active = sw.dataset.active === 'google' ? b : a;
@@ -590,8 +743,12 @@
     const wrapEl = document.getElementById('search-wrap');
     const wrapR = wrapEl ? wrapEl.getBoundingClientRect() : null;
     const F = wrapR && wrapR.height > btnH ? (wrapR.height - btnH) / 2 : 0;
+    const frameTop = Math.round(btnTop - F);
+    /* 取引擎外围边框的内沿到孔顶边的间距，包含当前缩放下的边框宽度。 */
+    const borderWidth = parseFloat(getComputedStyle(engineFrame).borderTopWidth);
+    tileFrameGap = Math.max(0, btnTop - frameTop - borderWidth);
     engineFrame.style.left = Math.round(btnLeft - F) + 'px';
-    engineFrame.style.top = Math.round(btnTop - F) + 'px';
+    engineFrame.style.top = frameTop + 'px';
     engineFrame.style.width = Math.round(btnW + F * 2) + 'px';
     engineFrame.style.height = Math.round(btnH + F * 2) + 'px';
     frameHit = {
@@ -646,9 +803,9 @@
       setHole(f.hole, f.el.getBoundingClientRect(), FIXED[id].rx);
     });
 
+    updateEngine();
     Object.keys(tiles).forEach(function (id) { positionTile(tiles[id]); });
     positionAddTile();
-    updateEngine();
     syncPanel();
 
     /* 布局变化后重算光影与悬停，保证与孔位一致 */
@@ -782,7 +939,7 @@
 
   /* ---------- 设置面板：孔洞从齿轮位置长成整页高的大圆角矩形 ---------- */
 
-  /* 面板画在下表面（z1），而上层装饰（磁贴名称/新建虚线框/引擎边框）在 z4——
+  /* 面板画在下表面（z1），而上层装饰（磁贴名称/悬停边框/新建虚线框/引擎边框）在 z4——
      它们会浮在面板之上。所以把与孔洞相交的那几个装饰暂时隐藏：
      这些元素本来就在孔洞范围内，不隐藏就会"穿"到设置面板上 */
   let frameHit = null; /* 引擎外扩边框的 rect（供上面的相交判断用） */
@@ -795,6 +952,7 @@
     Object.keys(tiles).forEach(function (id) {
       const t = tiles[id];
       t.title.style.visibility = decorIntersects(r, t.titleHit) ? 'hidden' : '';
+      if (t.frame) t.frame.el.style.visibility = decorIntersects(r, t.frame.bounds) ? 'hidden' : '';
     });
     if (addDecor) addDecor.style.visibility = decorIntersects(r, addHit) ? 'hidden' : '';
     if (engineFrame) engineFrame.style.visibility = decorIntersects(r, frameHit) ? 'hidden' : '';
@@ -849,6 +1007,7 @@
     paintPanel();
     moveLighting(false, panelSpec);
     if (panelProgress !== target) panelRaf = requestAnimationFrame(panelTick);
+    else if (!panelOpen) applyHover();
   }
 
   function rectOf(el, rx) {
@@ -861,6 +1020,7 @@
     if (panelOpen === open) return;
     panelOpen = open;
     if (open) {
+      setFrameHover(null);
       syncPanel();
       moveLighting(false, panelSpec);
     }

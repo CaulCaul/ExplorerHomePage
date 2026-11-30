@@ -200,7 +200,7 @@
       await navigator.locks.request('campusLogin', { ifAvailable: true }, async (lock) => {
         if (!lock) throw new Error('另一个标签页正在登录校园网，请稍候');
         const credentials = await EHP.storage.getCampusCredentials();
-        if (!credentials) throw new Error('请先在「设置 → 网络」保存校园网账号和密码');
+        if (!credentials) throw new Error('请先在「设置 → 自动登录」保存校园网账号和密码');
         await EHP.campus.login(access, credentials);
       });
     } catch (error) {

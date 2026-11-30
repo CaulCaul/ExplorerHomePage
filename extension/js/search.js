@@ -272,17 +272,18 @@
   }
 
   function appendItem(it, i) {
+    const isHistory = it.source === 'history';
     const li = document.createElement('li');
     li.className = 'sug' + (i === activeIndex ? ' active' : '');
     const icon = document.createElement('span');
-    icon.className = 'sug-icon';
-    icon.innerHTML = it.source === 'history' ? SVG_CLOCK : SVG_SEARCH;
+    icon.className = isHistory ? 'sug-icon sug-history-icon' : 'sug-icon';
+    icon.innerHTML = isHistory ? SVG_CLOCK : SVG_SEARCH;
     const text = document.createElement('span');
     text.className = 'sug-text';
     text.textContent = it.text; /* 接口数据不可信，一律 textContent */
     li.appendChild(icon);
     li.appendChild(text);
-    if (it.source === 'history') {
+    if (isHistory) {
       li.appendChild(deleteButton(it));
     }
     li.addEventListener('mousedown', function (e) {

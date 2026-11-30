@@ -1,5 +1,5 @@
 /* Explorer Home Page — 快捷方式区：渲染 / 增删改弹窗 / favicon 抓取与缓存
- * 图标降级链：本地缓存 → DDG 图标服务 → Google s2 → 首字母色块。
+ * 图标降级链：扩展缓存和浏览器已有的页面图标 → DDG → Google s2 → 首字母。
  */
 (function () {
   'use strict';
@@ -20,7 +20,8 @@
   let shortcuts = [];
   let editingId = null;   // null = 添加模式
   let dragEl = null;      // 拖拽排序中的磁贴
-  const inFlight = {};    // 域名级并发去重
+  const inFlight = new Map();
+  let browserPlaceholder;
 
   /* ---------- 网址协议归一化 ---------- */
 
@@ -87,8 +88,6 @@
     const icon = document.createElement('span');
     icon.className = 'tile-icon';
     icon.textContent = (sc.title || sc.url).trim().charAt(0).toUpperCase() || '?';
-    /* 字母色相注入 CSS 变量：背景保持透明（与下层一致），颜色由主题分档保证可读 */
-    icon.style.setProperty('--letter-h', String(letterHue(sc.url)));
 
     const title = document.createElement('span');
     title.className = 'tile-title'; /* 仅占位维持布局，实际渲染在上层装饰层 */
@@ -98,18 +97,16 @@
     a.appendChild(title);
     el.appendChild(a);
 
-    /* 注：悬停态由 holes.js 的命中测试驱动（图标孔 ∪ 名称），
-       编辑入口是上层装饰层里的"名称 + 铅笔"，点击时调 EHP.shortcuts.edit(id) */
+    /* holes.js 分别按图标孔和名称命中绘制边框与编辑提示。名称点击时调 EHP.shortcuts.edit(id)。 */
 
     /* 异步补图标：缓存命中或联网抓取成功后替换首字母 */
     fillIcon(sc.url).then(function (dataUrl) {
       if (!dataUrl) return;
-      icon.textContent = '';
       const img = document.createElement('img');
-      img.src = dataUrl;
       img.alt = '';
-      icon.appendChild(img);
-    });
+      img.addEventListener('load', function () { icon.replaceChildren(img); }, { once: true });
+      img.src = dataUrl;
+    }).catch(function () { /* 保留首字母。 */ });
 
     return el;
   }
@@ -145,43 +142,107 @@
     });
   }
 
-  async function saveIcon(domain, dataUrl) {
-    const cache = await EHP.storage.get(KEY.iconCache, {});
-    cache[domain] = dataUrl;
-    const keys = Object.keys(cache);
-    if (keys.length > EHP.storage.ICON_CACHE_CAP) delete cache[keys[0]]; /* FIFO 淘汰 */
-    await EHP.storage.set(KEY.iconCache, cache);
+  function saveIcon(key, dataUrl) {
+    return navigator.locks.request(KEY.iconCache, async function () {
+      const cache = await EHP.storage.get(KEY.iconCache, {});
+      cache[key] = dataUrl;
+      const keys = Object.keys(cache);
+      if (keys.length > EHP.storage.ICON_CACHE_CAP) delete cache[keys[0]];
+      await EHP.storage.set(KEY.iconCache, cache);
+    });
+  }
+
+  async function fetchIconData(url, type) {
+    try {
+      const res = await fetch(url, {
+        credentials: 'omit',
+        signal: AbortSignal.timeout(2200)
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (blob.size < 64) return null;
+      return await blobToDataURL(type ? new Blob([blob], { type }) : blob);
+    } catch {
+      return null;
+    }
+  }
+
+  async function decodedIcon(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
+    const image = new Image();
+    image.src = dataUrl;
+    try {
+      await image.decode();
+      return dataUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  function browserIconData(pageUrl) {
+    const url = new URL(chrome.runtime.getURL('_favicon/'));
+    url.searchParams.set('pageUrl', pageUrl);
+    url.searchParams.set('size', '32');
+    return fetchIconData(url, 'image/png');
+  }
+
+  async function readBrowserIcon(page) {
+    /* Edge 缓存未命中时也可能返回通用图标，用一个保留域名获取同规格占位图。 */
+    browserPlaceholder ??= browserIconData('https://favicon-placeholder.invalid/');
+    const placeholder = await browserPlaceholder;
+    const pages = new Set([page.href, page.origin + page.pathname, page.origin + '/']);
+    for (const url of pages) {
+      const data = await browserIconData(url);
+      if (data && data !== placeholder) {
+        const icon = await decodedIcon(data);
+        if (icon) return icon;
+      }
+    }
+    return null;
+  }
+
+  async function readExternalIcon(domain) {
+    if (isLoopback(domain) || isPrivate(domain)) return null;
+    const host = encodeURIComponent(domain);
+    const sources = [
+      'https://icons.duckduckgo.com/ip3/' + host + '.ico',
+      'https://www.google.com/s2/favicons?domain=' + host + '&sz=64'
+    ];
+    for (const source of sources) {
+      const icon = await decodedIcon(await fetchIconData(source));
+      if (icon) return icon;
+    }
+    return null;
+  }
+
+  async function cachedOrLoadIcon(key, load) {
+    if (inFlight.has(key)) return inFlight.get(key);
+    const task = (async function () {
+      const cache = await EHP.storage.get(KEY.iconCache, {});
+      const cached = await decodedIcon(cache[key]);
+      if (cached) return cached;
+      const icon = await load();
+      if (icon) {
+        await saveIcon(key, icon).catch(function () { /* 本页仍可显示已读出的图标。 */ });
+      }
+      return icon;
+    })();
+    inFlight.set(key, task);
+    try {
+      return await task;
+    } finally {
+      inFlight.delete(key);
+    }
   }
 
   async function fillIcon(url) {
-    let domain;
-    try { domain = new URL(url).hostname; } catch (e) { return null; }
-    const cache = await EHP.storage.get(KEY.iconCache, {});
-    if (cache[domain]) return cache[domain];
-    if (inFlight[domain]) return inFlight[domain];
-    inFlight[domain] = (async function () {
-      const sources = [
-        'https://icons.duckduckgo.com/ip3/' + domain + '.ico',
-        'https://www.google.com/s2/favicons?domain=' + domain + '&sz=64'
-      ];
-      for (let i = 0; i < sources.length; i++) {
-        try {
-          const res = await fetch(sources[i]);
-          if (!res.ok) continue;
-          const blob = await res.blob();
-          if (blob.size < 64) continue; /* 过小视为占位图 */
-          const dataUrl = await blobToDataURL(blob);
-          await saveIcon(domain, dataUrl);
-          return dataUrl;
-        } catch (e) { /* 试下一个来源 */ }
-      }
-      return null;
-    })();
-    try {
-      return await inFlight[domain];
-    } finally {
-      delete inFlight[domain];
-    }
+    let page;
+    try { page = new URL(url); } catch { return null; }
+    if (page.protocol !== 'https:' && page.protocol !== 'http:') return null;
+    page.username = '';
+    page.password = '';
+    const icon = await cachedOrLoadIcon(page.href, () => readBrowserIcon(page));
+    return icon || cachedOrLoadIcon(page.hostname, () => readExternalIcon(page.hostname));
   }
 
   /* ---------- 拖拽排序（HTML5 DnD，桌面端） ---------- */
@@ -309,13 +370,6 @@
 
   function newId() {
     return 'sc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  }
-
-  function letterHue(url) {
-    let h = 0;
-    const s = url || '';
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-    return Math.abs(h) % 360;
   }
 
   /* 打开某个快捷方式的编辑弹窗（供上层装饰层的"名称"调用）。

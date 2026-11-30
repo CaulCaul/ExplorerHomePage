@@ -1,0 +1,14 @@
+/* 手绘高亮样式，动画进度由 holes.js 提供。 */
+.tile-ink {
+  position: absolute;
+  color: var(--highlight-1);
+  pointer-events: none;
+}
+
+.tile-ink-stroke {
+  /* 将整圈的可见区间换算成本段路径的起点和长度。 */
+  --ink-start: clamp(0, calc((var(--tile-stroke-start) - var(--ink-section-start)) * var(--ink-section-scale)), 1);
+  --ink-end: clamp(0, calc((var(--tile-stroke-end) - var(--ink-section-start)) * var(--ink-section-scale)), 1);
+  stroke-dasharray: max(0, calc(var(--ink-end) - var(--ink-start))) 2;
+  stroke-dashoffset: calc(-1px * var(--ink-start));
+}
