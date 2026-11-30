@@ -1,4 +1,4 @@
-/* Explorer Home Page — 快捷方式区：渲染 / 增删改弹窗 / favicon 抓取与缓存
+/* Explorer Home Page — 快捷方式区：渲染 / 终端内增删改 / favicon 抓取与缓存
  * 图标降级链：扩展缓存和浏览器已有的页面图标 → DDG → Google s2 → 首字母。
  */
 (function () {
@@ -8,8 +8,7 @@
   const KEY = EHP.storage.KEY;
 
   const grid = document.getElementById('shortcuts');
-  const overlay = document.getElementById('overlay');
-  const titleEl = document.getElementById('modal-title');
+  const editor = document.getElementById('shortcut-editor');
   const nameEl = document.getElementById('sc-name');
   const urlEl = document.getElementById('sc-url');
   const errorEl = document.getElementById('sc-error');
@@ -20,6 +19,7 @@
   let shortcuts = [];
   let editingId = null;   // null = 添加模式
   let dragEl = null;      // 拖拽排序中的磁贴
+  let writing = false;
   const inFlight = new Map();
   let browserPlaceholder;
 
@@ -60,7 +60,7 @@
     });
     if (migrated) await EHP.storage.set(KEY.shortcuts, shortcuts);
     render();
-    bindModal();
+    bindEditor();
     bindDrag();
   }
 
@@ -125,7 +125,7 @@
     slot.className = 'tile-title'; /* 占位，与其他磁贴等高（上层不再绘制文字） */
     btn.appendChild(plus);
     btn.appendChild(slot);
-    btn.addEventListener('click', function () { openModal(null); });
+    btn.addEventListener('click', function () { openEditor(null); });
     el.appendChild(btn);
     /* 悬停态同样由 holes.js 命中测试驱动（虚线框在上层，需与下层占位对齐） */
     return el;
@@ -251,6 +251,10 @@
     grid.addEventListener('dragstart', function (e) {
       const t = e.target.closest('.tile[data-id]');
       if (!t) return;
+      if (writing) {
+        e.preventDefault();
+        return;
+      }
       dragEl = t;
       t.classList.add('dragging');
       e.dataTransfer.effectAllowed = 'move';
@@ -285,42 +289,70 @@
     );
     const map = {};
     shortcuts.forEach(function (s) { map[s.id] = s; });
-    shortcuts = order
+    const next = order
       .map(function (id) { return map[id]; })
       .filter(Boolean);
-    await EHP.storage.set(KEY.shortcuts, shortcuts);
+    try {
+      await writeShortcuts(next);
+      shortcuts = next;
+    } catch {
+      render();
+      EHP.settings.showToast('排序保存失败，请重试');
+    }
   }
 
-  /* ---------- 增删改弹窗 ---------- */
+  async function writeShortcuts(next) {
+    writing = true;
+    try {
+      await EHP.storage.set(KEY.shortcuts, next);
+    } finally {
+      writing = false;
+    }
+  }
 
-  function bindModal() {
-    saveBtn.addEventListener('click', save);
-    cancelBtn.addEventListener('click', closeModal);
+  /* ---------- 终端内编辑 ---------- */
+
+  function bindEditor() {
+    editor.addEventListener('submit', function (event) {
+      event.preventDefault();
+      save();
+    });
+    cancelBtn.addEventListener('click', function () { closeEditor(); });
     deleteBtn.addEventListener('click', remove);
-    overlay.addEventListener('mousedown', function (e) {
-      if (e.target === overlay) closeModal();
-    });
-    [nameEl, urlEl].forEach(function (el) {
-      el.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') save();
-      });
-    });
+    editor.addEventListener('input', clearError);
+
+    /* 先退出编辑，再把点击或焦点交给搜索框等外部控件处理。 */
+    function closeOnOutsideAction(event) {
+      if (!editor.hidden && !editor.contains(event.target)) closeEditor({ restoreFocus: false });
+    }
+    document.addEventListener('pointerdown', closeOnOutsideAction, true);
+    document.addEventListener('focus', closeOnOutsideAction, true);
   }
 
-  function openModal(sc) {
+  function openEditor(sc) {
+    if (writing) return;
+    EHP.search.hideSuggestions();
     editingId = sc ? sc.id : null;
-    titleEl.textContent = sc ? '编辑快捷方式' : '添加快捷方式';
     nameEl.value = sc ? sc.title : '';
     urlEl.value = sc ? sc.url : '';
-    errorEl.hidden = true;
+    clearError();
     deleteBtn.hidden = !sc;
-    overlay.hidden = false;
-    (editingId ? nameEl : urlEl).focus();
+    editor.hidden = false;
+    editor.scrollTop = 0;
+    nameEl.focus();
   }
 
-  function closeModal() {
-    overlay.hidden = true;
+  function closeEditor({ restoreFocus = true } = {}) {
+    if (editor.hidden) return;
+    const active = document.activeElement;
+    editor.hidden = true;
     editingId = null;
+    if (restoreFocus && (active === document.body || editor.contains(active))) EHP.search.focusQuiet();
+  }
+
+  function clearError() {
+    errorEl.hidden = true;
+    urlEl.removeAttribute('aria-invalid');
   }
 
   function showError(msg) {
@@ -328,10 +360,35 @@
     errorEl.hidden = false;
   }
 
+  function showUrlError(msg) {
+    urlEl.setAttribute('aria-invalid', 'true');
+    showError(msg);
+    urlEl.focus();
+  }
+
+  async function saveEditorChanges(next) {
+    clearError();
+    saveBtn.disabled = cancelBtn.disabled = deleteBtn.disabled = true;
+    nameEl.readOnly = urlEl.readOnly = true;
+    try {
+      await writeShortcuts(next);
+      return true;
+    } catch {
+      const message = '保存改动失败，请重试';
+      if (editor.hidden) EHP.settings.showToast(message);
+      else showError(message);
+      return false;
+    } finally {
+      saveBtn.disabled = cancelBtn.disabled = deleteBtn.disabled = false;
+      nameEl.readOnly = urlEl.readOnly = false;
+    }
+  }
+
   async function save() {
+    if (editor.hidden || writing || dragEl) return;
     const rawName = nameEl.value.trim();
     let url = urlEl.value.trim();
-    if (!url) { showError('请填写网址'); return; }
+    if (!url) { showUrlError('请填写网址'); return; }
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
       /* 无协议时按目标选默认协议：本地/内网地址用 http，其余用 https
          （如 127.0.0.1:3080 → http://127.0.0.1:3080，本地服务通常无 TLS） */
@@ -341,43 +398,41 @@
     }
 
     let u;
-    try { u = new URL(url); } catch (e) { showError('网址格式不正确，请检查'); return; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') { showError('仅支持 http/https 网址'); return; }
+    try { u = new URL(url); } catch (e) { showUrlError('网址格式不正确，请检查'); return; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') { showUrlError('仅支持 http/https 网址'); return; }
 
     const title = rawName || u.hostname.replace(/^www\./, '');
-    if (editingId) {
-      const idx = shortcuts.findIndex(function (s) { return s.id === editingId; });
-      /* 就地修改而非替换对象：避免外部仍持有旧引用的地方（如装饰层闭包）读到旧值 */
-      if (idx >= 0) {
-        shortcuts[idx].title = title;
-        shortcuts[idx].url = u.href;
-      }
-    } else {
-      shortcuts.push({ id: newId(), title: title, url: u.href });
-    }
-    await EHP.storage.set(KEY.shortcuts, shortcuts);
+    const original = shortcuts.find(sc => sc.id === editingId);
+    if (editingId && !original) return;
+    const entry = { id: original ? original.id : newId(), title: title, url: u.href };
+    const next = original ? shortcuts.map(sc => sc === original ? entry : sc) : shortcuts.concat(entry);
+    if (!await saveEditorChanges(next)) return;
+    /* 写入成功后再就地修改原对象，便于失败后重试。 */
+    if (original) Object.assign(original, entry);
+    else shortcuts = next;
     render();
-    closeModal();
+    closeEditor();
   }
 
   async function remove() {
-    if (!editingId) return;
-    shortcuts = shortcuts.filter(function (s) { return s.id !== editingId; });
-    await EHP.storage.set(KEY.shortcuts, shortcuts);
+    if (editor.hidden || !editingId || writing || dragEl) return;
+    const next = shortcuts.filter(sc => sc.id !== editingId);
+    if (!await saveEditorChanges(next)) return;
+    shortcuts = next;
     render();
-    closeModal();
+    closeEditor();
   }
 
   function newId() {
     return 'sc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
 
-  /* 打开某个快捷方式的编辑弹窗（供上层装饰层的"名称"调用）。
+  /* 在终端打开某个快捷方式的编辑表单（供上层名称调用）。
      ⚠ 必须现查 shortcuts 数组：磁贴重渲染后上层可能持有旧节点/旧对象 */
   function edit(id) {
     const sc = shortcuts.find(function (s) { return s.id === id; });
-    if (sc) openModal(sc);
+    if (sc) openEditor(sc);
   }
 
-  EHP.shortcuts = { init: init, closeModal: closeModal, edit: edit };
+  EHP.shortcuts = { init: init, closeEditor: closeEditor, edit: edit };
 })();

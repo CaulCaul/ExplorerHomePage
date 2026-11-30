@@ -1,4 +1,4 @@
-/* Explorer Home Page — 左下角网络状态、校园网认证与国内/国外延迟
+/* Explorer Home Page — 终端的国内与国外网络延迟
  * 国内通道：msftconnecttest → baidu → bing 轮换（均为国内可达端点）。
  * 国外通道：仅 www.google.com 同域端点（generate_204 → favicon）。
  *   不用 gstatic 等其他 Google 域名——它们在国内部分网络可达，
@@ -11,10 +11,8 @@
   'use strict';
 
   const EHP = window.EHP;
-  const statusButton = document.getElementById('net-status');
-  const statusText = document.getElementById('net-status-text');
-  const errorDialog = document.getElementById('campus-error');
-  const errorText = document.getElementById('campus-error-text');
+  const domesticStatus = document.getElementById('terminal-domestic');
+  const foreignStatus = document.getElementById('terminal-foreign');
 
   const DOMESTIC = [
     { url: 'http://www.msftconnecttest.com/connecttest.txt', label: 'msftconnecttest', expectedText: 'Microsoft Connect Test' },
@@ -36,26 +34,7 @@
     offline: 'var(--offline)',
     unknown: 'var(--text-dim)'
   };
-  const STATUS_TEXT = {
-    checking: '检测中…',
-    online: '网络正常',
-    ready: '可登录',
-    'signing-in': '登录中',
-    offline: '无网络'
-  };
-
   let refreshRound = null;
-  let campusAccess = null;
-  let signingIn = false;
-
-  function setStatus(state, access = null) {
-    campusAccess = access;
-    if (statusButton.dataset.state === state) return;
-    statusButton.dataset.state = state;
-    statusButton.disabled = state !== 'ready';
-    statusButton.title = state === 'ready' ? '点击登录清华校园网' : '';
-    statusText.textContent = STATUS_TEXT[state];
-  }
 
   function fmt(ms) {
     return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms';
@@ -67,18 +46,16 @@
     return 'poor';
   }
 
-  /* 通用监视器：探针轮换 + 角标 UI 更新 */
-  function createMonitor(probes, rowEl, dotEl, textEl, textOf) {
+  function createMonitor(probes, statusEl, label, offlineText) {
+    const statusText = { unknown: '检测中…', offline: offlineText };
     let preferred = 0;   // 上次成功的探针下标
 
     function update(level, latency) {
-      const color = COLORS[level];
-      if (color) {
-        dotEl.style.background = color;
-        dotEl.style.boxShadow = '0 0 6px ' + color;
-      }
-      textEl.textContent = textOf(level, latency);
-      rowEl.title = '探测点：' + probes[preferred].label + '（点击重新检测）';
+      const text = statusText[level] ?? fmt(latency);
+      statusEl.textContent = text;
+      statusEl.style.color = COLORS[level];
+      statusEl.title = label + ' · ' + probes[preferred].label + '（点击重新检测）';
+      statusEl.setAttribute('aria-label', label + ' ' + text + '，重新检测');
     }
 
     async function probe(endpoint) {
@@ -109,16 +86,15 @@
     async function check(round) {
       const order = [preferred, ...probes.map((_, i) => i).filter((i) => i !== preferred)];
       for (const i of order) {
-        if (round !== refreshRound) return false;
+        if (round !== refreshRound) return;
         let latency;
         try { latency = await probe(probes[i]); } catch { continue; }
-        if (round !== refreshRound) return false;
+        if (round !== refreshRound) return;
         preferred = i;
         update(levelFromLatency(latency), latency);
-        return true;
+        return;
       }
       if (round === refreshRound) update('offline', null);
-      return false;
     }
 
     function reset() {
@@ -132,47 +108,15 @@
     return { check: check, reset: reset, offlineNow: offlineNow };
   }
 
-  const domestic = createMonitor(
-    DOMESTIC,
-    document.getElementById('net-domestic'),
-    document.getElementById('net-dot-domestic'),
-    document.getElementById('net-text-domestic'),
-    function (level, latency) {
-      if (level === 'offline') return '离线';
-      if (level === 'unknown') return '检测中…';
-      return fmt(latency);
-    }
-  );
-
-  const foreign = createMonitor(
-    FOREIGN,
-    document.getElementById('net-foreign'),
-    document.getElementById('net-dot-foreign'),
-    document.getElementById('net-text-foreign'),
-    function (level, latency) {
-      if (level === 'offline') return '不可达';
-      if (level === 'unknown') return '检测中…';
-      return fmt(latency);
-    }
-  );
+  const domestic = createMonitor(DOMESTIC, domesticStatus, '国内延迟', '离线');
+  const foreign = createMonitor(FOREIGN, foreignStatus, '国外延迟', '不可达');
 
   async function checkNetwork() {
-    if (refreshRound || signingIn) return;
+    if (refreshRound) return;
     const round = {};
     refreshRound = round;
     try {
-      const hits = await Promise.all([domestic, foreign].map(async (monitor) => {
-        const hit = await monitor.check(round);
-        if (hit && round === refreshRound) setStatus('online');
-        return hit;
-      }));
-      if (round !== refreshRound) return;
-      if (hits.some(Boolean)) return true;
-
-      if (statusButton.dataset.state === 'online') setStatus('checking');
-      const access = await EHP.campus.detect();
-      if (round === refreshRound) setStatus(access ? 'ready' : 'offline', access);
-      return false;
+      await Promise.all([domestic.check(round), foreign.check(round)]);
     } finally {
       if (round === refreshRound) refreshRound = null;
     }
@@ -183,38 +127,9 @@
   }
 
   function recheck(monitor) {
-    if (signingIn) return;
     monitor.reset();
     refreshRound = null;
     checkNetwork();
-  }
-
-  async function loginCampus() {
-    if (!campusAccess || signingIn) return;
-    const access = campusAccess;
-    refreshRound = null; // 认证结束后两行延迟都用新一轮结果。
-    signingIn = true;
-    setStatus('signing-in');
-    let failure = '';
-    try {
-      await navigator.locks.request('campusLogin', { ifAvailable: true }, async (lock) => {
-        if (!lock) throw new Error('另一个标签页正在登录校园网，请稍候');
-        const credentials = await EHP.storage.getCampusCredentials();
-        if (!credentials) throw new Error('请先在「设置 → 自动登录」保存校园网账号和密码');
-        await EHP.campus.login(access, credentials);
-      });
-    } catch (error) {
-      failure = error.message;
-    } finally {
-      signingIn = false;
-    }
-
-    if (failure) {
-      errorText.textContent = failure;
-      errorDialog.showModal();
-    }
-    const online = await checkNetwork();
-    if (!failure && online === false) EHP.settings.showToast('校园网已认证，公网探测未通过');
   }
 
   function start() {
@@ -229,7 +144,6 @@
       refreshRound = null;
       domestic.reset();
       foreign.reset();
-      if (!signingIn) setStatus('checking');
       checkNetwork();
     });
     /* 网卡断开：无需等探针超时，直接显示离线 */
@@ -237,16 +151,14 @@
       refreshRound = null;
       domestic.offlineNow();
       foreign.offlineNow();
-      if (!signingIn) setStatus('offline');
     });
 
-    document.getElementById('net-domestic').addEventListener('click', function () {
+    domesticStatus.addEventListener('click', function () {
       recheck(domestic);
     });
-    document.getElementById('net-foreign').addEventListener('click', function () {
+    foreignStatus.addEventListener('click', function () {
       recheck(foreign);
     });
-    statusButton.addEventListener('click', loginCampus);
   }
 
   EHP.net = { start: start };

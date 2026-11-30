@@ -5,21 +5,19 @@
   const EHP = window.EHP;
 
   const input = document.getElementById('search-input');
-  const overlay = document.getElementById('overlay');
-  const drawer = document.getElementById('drawer');
 
   function bindKeys() {
     document.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
       if (e.key === 'Escape') {
-        EHP.shortcuts.closeModal();
+        EHP.shortcuts.closeEditor();
         EHP.settings.close();
         return;
       }
-      if (e.key === '/' && overlay.hidden) {
+      if (e.key === '/') {
         const active = document.activeElement;
         const isTyping = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
-        const drawerOpen = drawer.classList.contains('open');
-        if (!isTyping && !drawerOpen) {
+        if (!isTyping) {
           e.preventDefault();
           input.focus();
         }

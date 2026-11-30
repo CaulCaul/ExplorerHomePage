@@ -4,12 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>新标签页</title>
+  <link rel="preload" href="fonts/SarasaFixedSC-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="newtab.css" />
 </head>
 <body>
   <!-- 下表面基底：可调的下表面背景色 + 砂纸颗粒。必须是真实元素——
        multiply 混合不能以画布（body 背景）为混合底，否则孔内无法被"反射率 × 光照"正确压暗 -->
   <div id="ground-base"></div>
+  <div id="control-insets" aria-hidden="true"></div>
   <!-- 下表面光照：逐通道乘到下面的所有内容上（包含控件），实现 反射率 × 光照 -->
   <div id="ground-lit" class="light-layer"><div id="ground-light-field" class="light-field"></div></div>
   <!-- 下表面遮挡阴影：板材孔洞挡住直射光的区域，按几何投影（随光源移动、边缘柔化） -->
@@ -18,9 +20,9 @@
   </div>
   <!-- 上层板材：单一颜色的板材，由 holes.js 挖孔 -->
   <div id="wall-layer"></div>
-  <!-- 上层装饰：磁贴标题与悬停边框、新建虚线框、引擎边框与轮廓 -->
+  <!-- 上层装饰，与板材共用孔洞位置。 -->
   <div id="tile-decor">
-    <div id="engine-outlines" aria-hidden="true">
+    <div id="sheet-outlines" aria-hidden="true">
       <!-- 描边沿同一视口下彩色图标的外边界，省略色块接缝。 -->
       <svg class="engine-outline" data-engine="bing" viewBox="0 0 256 388" width="0" height="0">
         <path d="M.1 294.7 V13
@@ -53,8 +55,6 @@
   <div id="sheet-lit" class="light-layer"><div id="sheet-light-field" class="light-field"></div></div>
 
   <main class="main">
-    <div class="wordmark" id="wordmark">EXPLORER&nbsp;HOME</div>
-
     <section class="search-area" aria-label="搜索">
       <!-- 引擎选择器：与搜索框**同高并列在左侧**，两个图标都渲染在下表面，
            上表面只有一个可滑动的孔洞（由 holes.js 依 data-active 挖出、滑动、并与搜索框同高）。
@@ -97,187 +97,136 @@
           <input id="search-input" type="text" autocomplete="off" spellcheck="false"
                  placeholder="What shall we explore?" title="↑↓ 选择候选，回车搜索" />
           <button id="search-btn" type="button" title="搜索">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 5v6a4 4 0 0 1-4 4H4m5-5-5 5 5 5"/>
+            </svg>
           </button>
         </div>
-        <ul class="suggestions" id="suggestions" hidden></ul>
       </div>
     </section>
 
+    <section class="terminal-panel" id="terminal-panel" aria-label="搜索候选、快捷方式和设置" hidden>
+      <div class="terminal-header" id="terminal-header">
+        <button type="button" class="terminal-latency" id="terminal-domestic" title="国内延迟">检测中…</button>
+        <button type="button" class="terminal-latency" id="terminal-foreign" title="国外延迟">检测中…</button>
+        <span class="wordmark" id="wordmark">EXPLORER HOME</span>
+        <span id="terminal-arrow" aria-hidden="true">↓</span>
+        <span id="terminal-edit-title" lang="en">Edit shortcut</span>
+        <span id="terminal-settings-title">设置</span>
+        <button type="button" class="set-action" id="terminal-settings-toggle" aria-controls="terminal-settings" aria-expanded="false">设置</button>
+      </div>
+      <ul class="suggestions" id="suggestions" aria-label="搜索候选" hidden inert></ul>
+      <form class="terminal-editor" id="shortcut-editor" aria-labelledby="terminal-edit-title" hidden>
+        <label class="terminal-edit-row">
+          <span lang="en">name</span>
+          <input id="sc-name" type="text" maxlength="24" autocomplete="off" aria-describedby="sc-error" />
+        </label>
+        <label class="terminal-edit-row">
+          <span lang="en">url</span>
+          <input id="sc-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="sc-error" />
+        </label>
+        <div class="terminal-actions" lang="en">
+          <button type="button" id="sc-cancel">Cancel</button>
+          <button type="submit" id="sc-save">Save</button>
+          <button type="button" id="sc-delete" hidden>Delete</button>
+        </div>
+        <p class="terminal-error" id="sc-error" role="alert" hidden></p>
+      </form>
+      <section class="terminal-settings" id="terminal-settings" aria-labelledby="terminal-settings-title" hidden>
+        <div class="terminal-settings-body">
+          <section class="set-group">
+            <h3>外观</h3>
+            <div class="set-row">
+              <label class="set-label" for="sheet-color">上表面颜色</label>
+              <input type="color" id="sheet-color" />
+            </div>
+            <div class="set-row">
+              <label class="set-label" for="ground-bg">下表面背景色</label>
+              <input type="color" id="ground-bg" />
+            </div>
+            <div class="set-row">
+              <label class="set-label" for="text-color">字体颜色</label>
+              <div class="color-controls">
+                <button type="button" class="set-action" id="text-color-reset" aria-label="重置字体颜色">重置</button>
+                <input type="color" id="text-color" />
+              </div>
+            </div>
+            <div class="set-row">
+              <span class="set-label" id="highlight-colors-label">高亮颜色</span>
+              <div class="color-controls" role="group" aria-labelledby="highlight-colors-label">
+                <button type="button" class="set-action" id="highlight-colors-reset" aria-label="重置两种高亮颜色">重置</button>
+                <input type="color" id="highlight-color-1" aria-label="高亮颜色 1（主页）" title="高亮颜色 1（主页）" />
+                <input type="color" id="highlight-color-2" aria-label="高亮颜色 2（设置）" title="高亮颜色 2（设置）" />
+              </div>
+            </div>
+            <label class="set-row text-row" for="wordmark-input">
+              <span class="set-label">签名文字</span>
+              <input id="wordmark-input" type="text" maxlength="30" placeholder="例如：EXPLORER HOME" />
+            </label>
+            <label class="set-row text-row" for="placeholder-input">
+              <span class="set-label">搜索框提示语</span>
+              <input id="placeholder-input" type="text" maxlength="60" placeholder="What shall we explore?" />
+            </label>
+          </section>
+          <section class="set-group">
+            <h3>光照</h3>
+            <div class="set-row">
+              <span class="set-label">光色</span>
+              <input type="color" id="light-color" title="光源的光谱：光照会逐通道乘到画面上。光色越暗光越弱，纯黑 = 没有直射光（全屏只剩环境光）；纯红 = 只照亮红通道" />
+            </div>
+            <div class="set-row range-row">
+              <label class="set-label" for="light-diameter">光源直径</label>
+              <input type="range" id="light-diameter" min="200" max="1200" step="20" />
+              <span class="range-val" id="light-diameter-val">700px</span>
+            </div>
+            <div class="set-row range-row">
+              <label class="set-label" for="light-intensity">光源强度</label>
+              <input type="range" id="light-intensity" min="10" max="100" step="5" />
+              <span class="range-val" id="light-intensity-val">50%</span>
+            </div>
+            <div class="set-row range-row">
+              <label class="set-label" for="light-height">光源高度</label>
+              <input type="range" id="light-height" min="1" max="50" step="1" />
+              <span class="range-val" id="light-height-val">10</span>
+            </div>
+            <div class="set-row range-row">
+              <label class="set-label" for="light-gap">层间距</label>
+              <input type="range" id="light-gap" min="0.1" max="5" step="0.1" />
+              <span class="range-val" id="light-gap-val">1</span>
+            </div>
+            <div class="set-row range-row">
+              <label class="set-label" for="light-ambient">环境光</label>
+              <input type="range" id="light-ambient" min="0" max="60" step="5" />
+              <span class="range-val" id="light-ambient-val">30%</span>
+            </div>
+          </section>
+          <section class="set-group">
+            <h3>数据</h3>
+            <div class="set-actions">
+              <button type="button" class="set-action" id="btn-export">导出数据</button>
+              <button type="button" class="set-action" id="btn-import">导入数据</button>
+              <button type="button" class="set-action danger-text" id="btn-clear-history">清空历史</button>
+            </div>
+            <input type="file" id="import-file" accept="application/json,.json" hidden />
+          </section>
+          <section class="set-group">
+            <h3>关于</h3>
+            <p class="set-hint">Explorer Home <span id="about-version">v2.3</span> · 浏览器主页扩展</p>
+            <p class="set-hint about-link">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+              <span>访问<a href="https://github.com/CaulCaul/ExplorerHomePage" target="_blank" rel="noreferrer">项目仓库</a></span>
+            </p>
+          </section>
+        </div>
+      </section>
+    </section>
     <section class="shortcuts" id="shortcuts" aria-label="快捷方式"></section>
   </main>
-
-  <!-- 网络状态、校园网认证与国内/国外延迟共用一个角标 -->
-  <div class="net-panel" id="net-panel">
-    <button type="button" class="net-row net-status" id="net-status" disabled>
-      <span id="net-status-text" aria-live="polite">检测中…</span>
-    </button>
-    <div class="net-row" id="net-domestic" title="国内网站连通性，点击重新检测">
-      <span class="net-dot" id="net-dot-domestic"></span>
-      <span class="net-name">国内</span>
-      <span class="net-text" id="net-text-domestic">检测中…</span>
-    </div>
-    <div class="net-row" id="net-foreign" title="国外网站（Google 服务）连通性，点击重新检测">
-      <span class="net-dot" id="net-dot-foreign"></span>
-      <span class="net-name">国外</span>
-      <span class="net-text" id="net-text-foreign">检测中…</span>
-    </div>
-  </div>
-
-  <!-- 设置面板：与其它控件同层（下表面），收起时被板材完全遮住，只在"齿轮孔洞扩大"后可见。
-       开与关**都由右上角的齿轮承担**（面板内不再有叉号）；点空白处的透明接收层或 Esc 也能收回 -->
-  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
-  <aside class="drawer" id="drawer" aria-hidden="true" inert>
-    <!-- 标题与齿轮同高（齿轮 38px 高、面板顶距 14px，故标题行也取 38px 居中） -->
-    <div class="drawer-head">
-      <h2>设置</h2>
-    </div>
-    <div class="drawer-body">
-      <section class="set-group">
-        <h3>外观</h3>
-        <div class="set-row">
-          <label class="set-label" for="sheet-color">上表面颜色</label>
-          <input type="color" id="sheet-color" />
-        </div>
-        <div class="set-row">
-          <label class="set-label" for="ground-bg">下表面背景色</label>
-          <input type="color" id="ground-bg" />
-        </div>
-        <div class="set-row">
-          <label class="set-label" for="text-color">字体颜色</label>
-          <div class="color-controls">
-            <button type="button" class="set-action" id="text-color-reset" aria-label="重置字体颜色">重置</button>
-            <input type="color" id="text-color" />
-          </div>
-        </div>
-        <div class="set-row">
-          <span class="set-label" id="highlight-colors-label">高亮颜色</span>
-          <div class="color-controls" role="group" aria-labelledby="highlight-colors-label">
-            <button type="button" class="set-action" id="highlight-colors-reset" aria-label="重置两种高亮颜色">重置</button>
-            <input type="color" id="highlight-color-1" aria-label="高亮颜色 1（主页）" title="高亮颜色 1（主页）" />
-            <input type="color" id="highlight-color-2" aria-label="高亮颜色 2（设置）" title="高亮颜色 2（设置）" />
-          </div>
-        </div>
-        <label class="set-row text-row" for="wordmark-input">
-          <span class="set-label">签名文字</span>
-          <input id="wordmark-input" type="text" maxlength="30" placeholder="例如：EXPLORER HOME" />
-        </label>
-        <label class="set-row text-row" for="placeholder-input">
-          <span class="set-label">搜索框提示语</span>
-          <input id="placeholder-input" type="text" maxlength="60" placeholder="What shall we explore?" />
-        </label>
-      </section>
-      <section class="set-group">
-        <h3>光照</h3>
-        <div class="set-row">
-          <span class="set-label">光色</span>
-          <input type="color" id="light-color" title="光源的光谱：光照会逐通道乘到画面上。光色越暗光越弱，纯黑 = 没有直射光（全屏只剩环境光）；纯红 = 只照亮红通道" />
-        </div>
-        <div class="set-row range-row">
-          <label class="set-label" for="light-diameter">光源直径</label>
-          <input type="range" id="light-diameter" min="200" max="1200" step="20" />
-          <span class="range-val" id="light-diameter-val">700px</span>
-        </div>
-        <div class="set-row range-row">
-          <label class="set-label" for="light-intensity">光源强度</label>
-          <input type="range" id="light-intensity" min="10" max="100" step="5" />
-          <span class="range-val" id="light-intensity-val">50%</span>
-        </div>
-        <div class="set-row range-row">
-          <label class="set-label" for="light-height">光源高度</label>
-          <input type="range" id="light-height" min="1" max="50" step="1" />
-          <span class="range-val" id="light-height-val">10</span>
-        </div>
-        <div class="set-row range-row">
-          <label class="set-label" for="light-gap">层间距</label>
-          <input type="range" id="light-gap" min="0.1" max="5" step="0.1" />
-          <span class="range-val" id="light-gap-val">1</span>
-        </div>
-        <div class="set-row range-row">
-          <label class="set-label" for="light-ambient">环境光</label>
-          <input type="range" id="light-ambient" min="0" max="60" step="5" />
-          <span class="range-val" id="light-ambient-val">30%</span>
-        </div>
-      </section>
-      <section class="set-group">
-        <h3>自动登录</h3>
-        <form id="campus-credentials-form" autocomplete="off">
-          <label class="set-row text-row" for="campus-username">
-            <span class="set-label">账号</span>
-            <input type="text" id="campus-username" spellcheck="false" />
-          </label>
-          <label class="set-row text-row" for="campus-password">
-            <span class="set-label">密码</span>
-            <input type="password" id="campus-password" placeholder="输入校园网密码" />
-          </label>
-          <div class="set-actions">
-            <button type="submit" class="set-action" id="campus-save">保存凭据</button>
-            <button type="button" class="set-action danger-text" id="campus-clear">清除凭据</button>
-          </div>
-          <p class="set-hint">凭据以可读形式存于此 Edge 配置，仅用于校园网认证。</p>
-        </form>
-      </section>
-      <section class="set-group">
-        <h3>数据</h3>
-        <div class="set-actions">
-          <button type="button" class="set-action" id="btn-export">导出数据</button>
-          <button type="button" class="set-action" id="btn-import">导入数据</button>
-          <button type="button" class="set-action danger-text" id="btn-clear-history">清空历史</button>
-        </div>
-        <input type="file" id="import-file" accept="application/json,.json" hidden />
-      </section>
-      <section class="set-group">
-        <h3>关于</h3>
-        <p class="set-hint">Explorer Home <span id="about-version">v2.2</span> · 浏览器主页扩展</p>
-        <p class="set-hint about-link">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-          <span>访问<a href="https://github.com/CaulCaul/ExplorerHomePage" target="_blank" rel="noreferrer">项目仓库</a></span>
-        </p>
-      </section>
-    </div>
-  </aside>
-
-  <!-- 设置入口（右上角）：刻意放在设置面板**之后**——同为 z1 时后来者居上，
-       所以孔洞扩大后面板之上仍能看到并点击齿轮，再次点击即收回 -->
-  <button id="settings-btn" class="settings-btn" type="button" title="设置" aria-controls="drawer" aria-expanded="false">
-    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
-  </button>
-
-  <!-- 添加/编辑快捷方式弹窗 -->
-  <div class="overlay" id="overlay" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <h2 id="modal-title">添加快捷方式</h2>
-      <label class="field">
-        <span>名称</span>
-        <input id="sc-name" type="text" maxlength="24" placeholder="例如：哔哩哔哩" />
-      </label>
-      <label class="field">
-        <span>网址</span>
-        <input id="sc-url" type="text" placeholder="例如：www.bilibili.com" />
-      </label>
-      <p class="error" id="sc-error" hidden></p>
-      <div class="modal-actions">
-        <button type="button" class="btn danger" id="sc-delete" hidden>删除</button>
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" id="sc-cancel">取消</button>
-        <button type="button" class="btn primary" id="sc-save">保存</button>
-      </div>
-    </div>
-  </div>
-
-  <dialog class="modal" id="campus-error" aria-labelledby="campus-error-title" aria-describedby="campus-error-text">
-    <h2 id="campus-error-title">校园网登录失败</h2>
-    <p id="campus-error-text"></p>
-    <form class="modal-actions" method="dialog">
-      <span class="spacer"></span>
-      <button type="submit" class="btn primary" autofocus>确定</button>
-    </form>
-  </dialog>
 
   <div id="toast" class="toast" hidden></div>
 
   <script src="js/storage.js" defer></script>
-  <script src="js/campus.js" defer></script>
   <script src="js/net.js" defer></script>
   <script src="js/search.js" defer></script>
   <script src="js/shortcuts.js" defer></script>

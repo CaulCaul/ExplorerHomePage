@@ -1,4 +1,4 @@
-/* Explorer Home Page — 设置抽屉：配色 / 签名 / 提示语 / 光照 / 数据管理
+/* Explorer Home Page — 终端设置：配色 / 签名 / 提示语 / 光照 / 数据管理
  * 主页和设置使用各自的高亮色，重置时恢复默认配色。
  * 光照参数全部交给 holes.js 按物理几何推导（圆盘光源直径 / 光源高度 / 层间距 / 环境光等）。
  */
@@ -9,9 +9,8 @@
   const KEY = EHP.storage.KEY;
   const defaults = EHP.storage.DEFAULT_SETTINGS;
 
-  const drawer = document.getElementById('drawer');
-  const backdrop = document.getElementById('drawer-backdrop');
-  const settingsBtn = document.getElementById('settings-btn');
+  const terminal = document.getElementById('terminal-settings');
+  const terminalToggle = document.getElementById('terminal-settings-toggle');
   const appearanceColors = [
     { key: 'sheetColor', input: document.getElementById('sheet-color'), variable: '--sheet-bg' },
     { key: 'groundBg', input: document.getElementById('ground-bg'), variable: '--ground-bg' },
@@ -39,11 +38,6 @@
   const lightAmbient = document.getElementById('light-ambient');
   const lightAmbientVal = document.getElementById('light-ambient-val');
   const lightRanges = [lightDiameter, lightIntensity, lightHeight, lightGap, lightAmbient];
-  const campusForm = document.getElementById('campus-credentials-form');
-  const campusUsername = document.getElementById('campus-username');
-  const campusPassword = document.getElementById('campus-password');
-  const campusSave = document.getElementById('campus-save');
-  const campusClear = document.getElementById('campus-clear');
   const btnExport = document.getElementById('btn-export');
   const btnImport = document.getElementById('btn-import');
   const btnClear = document.getElementById('btn-clear-history');
@@ -82,8 +76,6 @@
     const text = (settings.wordmark || '').trim();
     wordmarkEl.textContent = text;
     wordmarkEl.hidden = !text;
-    /* 签名显隐会移动控件位置，孔位/透光区需跟随 */
-    if (EHP.holes) EHP.holes.schedule();
   }
 
   function applyPlaceholder() {
@@ -144,27 +136,25 @@
     settingsSaveTimer = setTimeout(save, 400);
   }
 
-  /* ---------- 抽屉开合 ---------- */
+  /* ---------- 打开与退出设置 ---------- */
 
-  function openDrawer() {
-    drawer.classList.add('open');
-    drawer.inert = false;
-    drawer.setAttribute('aria-hidden', 'false');
-    settingsBtn.setAttribute('aria-expanded', 'true');
-    backdrop.hidden = false;
-    /* 开合动画 = 齿轮孔洞长成整页高的大圆角矩形（面板本身不动） */
-    if (EHP.holes) EHP.holes.setPanel(true);
+  function openTerminal() {
+    EHP.shortcuts.closeEditor({ restoreFocus: false });
+    EHP.search.hideSuggestions();
+    terminal.hidden = false;
+    terminal.scrollTop = 0;
+    terminalToggle.textContent = '返回';
+    terminalToggle.setAttribute('aria-expanded', 'true');
   }
 
-  function closeDrawer() {
-    if (drawer.contains(document.activeElement)) settingsBtn.focus();
-    campusPassword.value = '';
-    drawer.classList.remove('open');
-    drawer.inert = true;
-    drawer.setAttribute('aria-hidden', 'true');
-    settingsBtn.setAttribute('aria-expanded', 'false');
-    backdrop.hidden = true;
-    if (EHP.holes) EHP.holes.setPanel(false);
+  function closeTerminal({ restoreFocus = true } = {}) {
+    if (terminal.hidden) return;
+    const focusedInside = terminal.contains(document.activeElement);
+    terminal.hidden = true;
+    terminalToggle.textContent = '设置';
+    terminalToggle.setAttribute('aria-expanded', 'false');
+    save();
+    if (restoreFocus && focusedInside) terminalToggle.focus();
   }
 
   /* ---------- Toast ---------- */
@@ -175,41 +165,6 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
-  }
-
-  function showCampusCredentials(username) {
-    campusUsername.value = username;
-    campusPassword.value = '';
-    campusPassword.placeholder = username ? '已保存，输入以替换' : '输入校园网密码';
-  }
-
-  function bindCampusCredentials() {
-    async function updateCredentials(clear) {
-      const username = campusUsername.value.trim();
-      const password = campusPassword.value;
-      if (!clear && (!username || !password)) {
-        showToast('请输入校园网账号和密码');
-        (username ? campusPassword : campusUsername).focus();
-        return;
-      }
-      campusSave.disabled = campusClear.disabled = true;
-      try {
-        if (clear) await EHP.storage.clearCampusCredentials();
-        else await EHP.storage.saveCampusCredentials(username, password);
-        showCampusCredentials(clear ? '' : username);
-        showToast(clear ? '已清除校园网凭据' : '已保存校园网凭据');
-      } catch {
-        showToast('无法更新校园网凭据，请重试');
-      } finally {
-        campusSave.disabled = campusClear.disabled = false;
-      }
-    }
-
-    campusForm.addEventListener('submit', function (e) {
-      e.preventDefault();
-      return updateCredentials(false);
-    });
-    campusClear.addEventListener('click', function () { return updateCredentials(true); });
   }
 
   /* ---------- 数据操作 ---------- */
@@ -306,12 +261,21 @@
   }
 
   function bind() {
-    /* 齿轮是唯一的开/关按钮：展开状态下再点一次即收回 */
-    settingsBtn.addEventListener('click', function () {
-      if (drawer.classList.contains('open')) closeDrawer();
-      else openDrawer();
+    terminalToggle.addEventListener('click', function () {
+      if (terminal.hidden) openTerminal();
+      else closeTerminal();
     });
-    backdrop.addEventListener('mousedown', closeDrawer);
+    terminalToggle.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || terminal.hidden) return;
+      event.stopPropagation();
+      closeTerminal();
+    });
+    function closeTerminalOnOutsideAction(event) {
+      if (event.target === terminalToggle || terminal.contains(event.target)) return;
+      closeTerminal({ restoreFocus: false });
+    }
+    document.addEventListener('pointerdown', closeTerminalOnOutsideAction, true);
+    document.addEventListener('focusin', closeTerminalOnOutsideAction, true);
 
     /* 取色即时预览，确认选择时保存。 */
     for (const { key, input } of appearanceColors) {
@@ -390,7 +354,6 @@
     for (const input of [wordmarkInput, placeholderInput, lightColor, ...lightRanges]) {
       input.addEventListener('change', save);
     }
-    bindCampusCredentials();
     bindDataActions();
   }
 
@@ -408,9 +371,7 @@
     lightGap.value = settings.light.gap;
     lightAmbient.value = settings.light.ambient;
     syncLightLabels();
-    const credentials = await EHP.storage.getCampusCredentials();
-    showCampusCredentials(credentials?.username || '');
   }
 
-  EHP.settings = { init: init, close: closeDrawer, showToast: showToast };
+  EHP.settings = { init: init, close: closeTerminal, showToast: showToast };
 })();

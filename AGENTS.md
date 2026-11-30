@@ -26,12 +26,11 @@
 | 网络探测用 HTTP 探针轮询，不用 `navigator.onLine` | onLine 只反映网卡连接，会出现「连着路由器但断网」的误报 |
 | 联想接口降级链：选中引擎 → 备用引擎 → 仅本地历史 | 联想 API 均为非官方接口，且 Google 端点在国内可能不可达 |
 | 图标策略：扩展的页面图标缓存 → Edge 已保存的页面图标 → 域名缓存与 DDG、Google s2 → 高亮色首字母。使用 MV3 `favicon` 权限读取当前配置已保存的图标 | 可复用标签页已显示的图标，并在断网时读取本地图标 |
-| **左下角**双通道网络角标：国内（msft/baidu/bing）与国外（仅 www.google.com 同域端点：generate_204 → favicon）分行探测；一轮内全部探针失败立即显示离线/不可达 | 用户需要分别了解国内外可达性；gstatic 在用户网络可达但 Google 主站不可达，曾造成「国外可达」误报（v1.0.1 移除）；新标签页每次从「检测中」开始，双轮去抖曾致断网时长时间停留「检测中」（v1.0.1 改单轮判定，超时 3s→2s）；v1.3.0 起从右下角移到左下角，把右侧整片让给设置面板 |
-| **网络角标首行兼作校园网登录按钮**：任一公网探针成功显示绿「网络正常」。两组探针均失败后检查清华认证门户，识别到接入参数显示橙「可登录」，否则显示灰「无网络」。只有点击「可登录」才使用本机凭据认证，随后刷新两组公网探针 | 用户要求在当前主页完成认证。首行固定高度，与两个延迟行共用 `#net-panel` 的孔洞 |
-| **表面一律是单色平面，不做纹理**（v1.3.0 收尾决定）：上表面 = `settings.sheetColor` → `--sheet-bg`，下表面 = `settings.groundBg` → `--ground-bg`（`--ground-fill` 供设置面板复用）。两层共用可重置的字体色，主页和设置各用一种高亮色。曾实现过整套「上表面贴图 + 法线 + ORM + WebGL 着色器 + 孔缘凹陷 + 砂纸 + 文字光晕」（`js/sheet.js`、`extension/textures/`），用户实测后认为**纹理破坏界面简洁性、不值得**，已整体回退并删除 | 用户明确要求「消除对纹理的支持，消除孔缘柔化」；材质感交给主题色本身，界面回到干净的单色平面 |
-| **双层光影模型（v1.3.0，物理推导）**：无背景图、无光晕元素（#glow 已删，effects.js 已移除）。**物理假设**：光源 = 一块平行于屏幕的均匀发光圆盘（直径可调）+ 全局环境光；**环境光是唯一决定亮度下限与阴影深度的参数**（看不到光源处 = 环境光；遮挡阴影也恰好落在环境光上，没有独立的「阴影强度」参数）。层结构：下表面基底 #ground-base(0) < **控件**(1) < **下表面光照 #ground-lit + 遮挡阴影 #ground-shadow**(2，multiply) < **板材 #wall-layer**(3) < 签名/磁贴装饰(4) < **上表面光照 #sheet-lit**(5，multiply、被 #hole-mask 裁掉孔洞) < 候选下拉(6) —— ⚠ 控件必须在**下表面光照层之下**（否则阴影压到图标上图标还是亮的），签名/标题等上层元素必须在**上表面光照层之下**（否则完全不受光照影响）。**受光剖面**：`discProfile(d,h,R)` 数值积分圆盘辐照度 `∫dA/(ρ²+h²)²`、以正下方解析解 `πR²/(R²+h²)` 归一化（已验证 R/h→0 时收敛到点光源律 `h⁴/(d²+h²)²`），旋转对称 → 烘成 12 段径向渐变（上表面 h=H、下表面 h=H+g，**两者同一套逻辑**，只是下表面再乘两平面的绝对比 `groundScale`），只在设置/视口变化时重算。**光照一律是乘法**（`mix-blend-mode: multiply`）：**显示值 = 反射率 × 光照** —— 纯黑反照率（如 GitHub 的黑色图标）在再强的光下也保持黑色，光色只补它自己的通道（纯红光的阴影只抹掉红通道）。光照倍数 = 环境光 + (1 − 环境光) × 光源强度 × 光谱 × 可见比例，逐通道烘成三个 `.light-field` 的固定半径渐变，由独立图层平移；`encodeMul()` 把逐通道倍数编码成 `rgba(α, c)`（`α = 1 − min(m)`、`c = (m − min)/(1 − min)`，乘回去精确等于 m）。**遮挡阴影** = 环境光 ÷ 该点光照（把直射光那一份"除"掉）→ 阴影区恰好只剩环境光，纯黑光色时自动没有阴影（`--shade-alpha` 已删）。**孔洞投影**：孔按 `1+g/H` 放大、向背离光源方向偏移 `dist·g/H`，再按半影带宽 `R·g/H` 膨胀，`feGaussianBlur(σ=半影/2)` 柔化 —— 光源越大越柔、越高越锐、层间距越大越柔。**挖孔**：方案 A（孔 = 控件自身边界，`#hole-mask`），透光区几何集中在 `<g id="lit-patches">`，由 `#shadow-mask`（白底 + 黑透光区）以 `<use fill=currentColor>` 引用（`#lit-mask` 已随"加法着色"一起删除）。**引擎选择器**：两个引擎图标都画在下表面（z1 控件层），上表面只挖**一个可滑动的孔**（`#engine-switch[data-active]` 决定目标位置，rAF 插值 k=0.14≈0.4s），装饰层只画「与搜索框同高的外扩边框」；**孔与遮挡阴影必须用同一份几何一起走**（`applyEngineSpec`），首次加载用 `engineJump()` 直接落位；切换引擎后必须调 `EHP.holes.schedule()` | 用户提出的物理假设（圆盘光源 + 面积可见度决定光强 + 环境光托底；可调光源高度与层间距，默认 10/1）；随后用户要求「阴影强度」并入环境光、下表面与上表面同逻辑、图标需受光照影响，均已落地。背景图因妨碍双层结构呈现于 v1.3.0 移除（bgImage/imageCrop/imageEnabled/imageWidth 全废弃） |
-| 引擎选择器在**搜索框左侧、与搜索框同高**：两个彩色引擎图标渲染在下表面。上表面的空心 SVG 轮廓沿各自图标的外边界，以 `vector-effect: non-scaling-stroke` 保持 0.8px 描边。轮廓与彩色图标重合，并用 `#hole-mask` 裁掉孔内的部分。1px 外扩边框与搜索框同高（`F = (搜索框高 − 按钮高)/2`）。切换时孔和投影共用逐帧几何（`k = 0.14`，约 0.4s），`engineJump()` 让首次加载直接落位 | 用户需要在孔外也能认出被板材遮住的引擎。孔、投影与轮廓共用孔位，滑动时上下两种图案沿孔边衔接 |
-| **设置面板 = 下表面上的面板 + 会长大的孔洞**：面板（`#drawer`）与其它控件同层（z1，被光照层乘到），收起后隐藏绘制并停用交互。开合中面板自身也按设置孔裁剪。点击齿轮由 `EHP.holes.setPanel(true)` 让**齿轮自己的孔洞**长成"与页面同高的大圆角矩形"（`PANEL_RX = 22` 必须与 `.drawer` 的 `border-radius` 一致），再点齿轮/点空白/Esc 收回（收回动画结束后把该孔收成 0）。**齿轮是唯一的开/关按钮**（面板内不再有叉号，`.drawer-head` 取 38px 高与齿轮对齐）；齿轮刻意排在面板之后的 DOM 里 —— 同为 z1 时后来者居上，故展开时它仍浮在面板之上可点；点击空白用的占位层 `#drawer-backdrop` 是**透明**的（不压暗板材，否则破坏"挖孔"观感），排在面板之前。**面板底色 = 下表面本身**（`--ground-fill`，与 `#ground-base` 共用且都 `background-attachment: fixed`），且必须不透明（压住同一层背后的磁贴/搜索框） | 用户要求"点击齿轮 → 齿轮对应的孔洞扩大成整页高的大圆角矩形孔洞，露出下表面的设置选项，再点收回"、"齿轮代替叉号承担全部开合"；用浅色蒙层当底色会把纯红的下表面洗成浅红（实测 bug），故直接复用下表面材质 |
+| **终端首行的双通道延迟**：国内（msft/baidu/bing）与国外（仅 www.google.com 同域端点，generate_204 → favicon）分开探测。两路结果在对应引擎下方显示，按延迟着色，可点击复测 | 用户需要分别了解国内外可达性。每个新标签页从「检测中」开始，一轮全部失败后立即显示离线或不可达。gstatic 可达并不代表 Google 主站可达，因此国外探测只使用 Google 主站 |
+| **表面一律是单色平面，不做纹理**（v1.3.0 收尾决定）：上表面 = `settings.sheetColor` → `--sheet-bg`，下表面 = `settings.groundBg` → `--ground-bg`。两层共用可重置的字体色，主页和设置各用一种高亮色。曾实现过整套「上表面贴图 + 法线 + ORM + WebGL 着色器 + 孔缘凹陷 + 砂纸 + 文字光晕」（`js/sheet.js`、`extension/textures/`），用户实测后认为**纹理破坏界面简洁性、不值得**，已整体回退并删除 | 用户明确要求「消除对纹理的支持，消除孔缘柔化」；材质感交给主题色本身，界面回到干净的单色平面 |
+| **双层光影模型（v1.3.0，物理推导）**：无背景图、无光晕元素（#glow 已删，effects.js 已移除）。**物理假设**：光源 = 一块平行于屏幕的均匀发光圆盘（直径可调）+ 全局环境光；**环境光是唯一决定亮度下限与阴影深度的参数**（看不到光源处 = 环境光；遮挡阴影也恰好落在环境光上，没有独立的「阴影强度」参数）。层结构：下表面基底 #ground-base(0) < **控件与终端**(1) < **下表面光照 #ground-lit + 遮挡阴影 #ground-shadow**(2，multiply) < **板材 #wall-layer**(3) < 磁贴名称与装饰(4) < **上表面光照 #sheet-lit**(5，multiply、被 #hole-mask 裁掉孔洞) —— ⚠ 控件必须在**下表面光照层之下**（否则阴影压到图标上图标还是亮的），磁贴名称等上层元素必须在**上表面光照层之下**（否则完全不受光照影响）。**受光剖面**：`discProfile(d,h,R)` 数值积分圆盘辐照度 `∫dA/(ρ²+h²)²`、以正下方解析解 `πR²/(R²+h²)` 归一化（已验证 R/h→0 时收敛到点光源律 `h⁴/(d²+h²)²`），旋转对称 → 烘成 12 段径向渐变（上表面 h=H、下表面 h=H+g，**两者同一套逻辑**，只是下表面再乘两平面的绝对比 `groundScale`），只在设置/视口变化时重算。**光照一律是乘法**（`mix-blend-mode: multiply`）：**显示值 = 反射率 × 光照** —— 纯黑反照率（如 GitHub 的黑色图标）在再强的光下也保持黑色，光色只补它自己的通道（纯红光的阴影只抹掉红通道）。光照倍数 = 环境光 + (1 − 环境光) × 光源强度 × 光谱 × 可见比例，逐通道烘成三个 `.light-field` 的固定半径渐变，由独立图层平移；`encodeMul()` 把逐通道倍数编码成 `rgba(α, c)`（`α = 1 − min(m)`、`c = (m − min)/(1 − min)`，乘回去精确等于 m）。**遮挡阴影** = 环境光 ÷ 该点光照（把直射光那一份"除"掉）→ 阴影区恰好只剩环境光，纯黑光色时自动没有阴影（`--shade-alpha` 已删）。**孔洞投影**：孔按 `1+g/H` 放大、向背离光源方向偏移 `dist·g/H`，再按半影带宽 `R·g/H` 膨胀，`feGaussianBlur(σ=半影/2)` 柔化 —— 光源越大越柔、越高越锐、层间距越大越柔。**挖孔**：方案 A（孔 = 控件自身边界，`#hole-mask`），透光区几何集中在 `<g id="lit-patches">`，由 `#shadow-mask`（白底 + 黑透光区）以 `<use fill=currentColor>` 引用（`#lit-mask` 已随"加法着色"一起删除）。**引擎选择器**：两个引擎图标都画在下表面（z1 控件层），上表面只挖**一个可滑动的孔**（`#engine-switch[data-active]` 决定目标位置，rAF 插值 k=0.14≈0.4s），装饰层绘制「与搜索框同高的外扩边框」；**孔与遮挡阴影必须用同一份几何一起走**（`applyEngineSpec`），首次加载用 `engineJump()` 直接落位；切换引擎后必须调 `EHP.holes.schedule()` | 用户提出的物理假设（圆盘光源 + 面积可见度决定光强 + 环境光托底；可调光源高度与层间距，默认 10/1）；随后用户要求「阴影强度」并入环境光、下表面与上表面同逻辑、图标需受光照影响，均已落地。背景图因妨碍双层结构呈现于 v1.3.0 移除（bgImage/imageCrop/imageEnabled/imageWidth 全废弃） |
+| 引擎选择器在**搜索框左侧、与搜索框同高**：两个彩色引擎图标渲染在下表面。上表面的空心 SVG 轮廓沿各自图标的外边界，以 `vector-effect: non-scaling-stroke` 保持 1px 描边。轮廓与彩色图标重合，并用 `#hole-mask` 裁掉孔内的部分。1px 外扩边框与搜索框同高（`F = (搜索框高 − 按钮高)/2`）。切换时孔和投影共用逐帧几何（`k = 0.14`，约 0.4s），`engineJump()` 让首次加载直接落位 | 用户需要在孔外也能认出被板材遮住的引擎。孔、投影与轮廓共用孔位，滑动时上下两种图案沿孔边衔接 |
+| **设置在终端内**。从首行入口打开设置时，选项使用终端现有的孔洞、内描边与下表面光照。内容按视口排为两列或单列，可在终端内滚动 | 与搜索候选和快捷方式编辑共用同一个区域 |
 
 ## 文件地图
 
@@ -46,18 +45,18 @@ extension/                ★ 扩展根目录（安装时「加载解压缩的�
   manifest.json           MV3 清单：newtab 接管 + storage 与 favicon 权限 + host_permissions
   newtab.html             页面结构（注意：CSP 禁止内联 script/事件属性）；`#wall-layer` 是空的单色板材（纹理层已回退删除）
   newtab.css              全部样式（CSS 变量见 :root；下表面状态色等按 :root[data-tone='dark'] 切换）
+  fonts/                  内置 Sarasa Fixed SC 常规和半粗两种字重的 WOFF2 及 SIL OFL 许可证，英文字母半宽、汉字全宽
   icons/icon16|48|128.png 工具栏图标
   js/storage.js           存储层：默认值/读写/历史记录/导入导出（模块命名空间 window.EHP）
-  js/campus.js            清华 SRun 接入参数发现、认证字段编码与 HTTPS 请求
-  js/net.js               网络角标：国内/国外探测、延迟分级、校园网登录状态和失败弹窗
-  js/search.js            搜索：引擎切换（搜索框左侧的独立图标行；切换后调 holes.schedule 让孔滑过去）/在线联想/本地历史候选与单条删除/键盘导航
-  js/shortcuts.js         快捷方式：渲染/增删改弹窗/拖拽排序/favicon 抓取缓存；对外暴露 `EHP.shortcuts.edit(id)` 供上层名称调用
+  js/net.js               国内与国外探测、终端延迟着色与点击复测
+  js/search.js            引擎切换与孔位调度、终端候选、在线联想来源、单条历史删除与键盘导航
+  js/shortcuts.js         快捷方式渲染、终端内增删改、拖拽排序与图标缓存。EHP.shortcuts.edit(id) 供上层名称调用
   js/holes.js             挖孔/光照(multiply 三条渐变)/遮挡阴影/装饰/命中测试：按控件边界挖孔(#hole-mask)、透光区几何(#lit-patches → #shadow-mask)、光斑/投影蒙版平移、encodeMul 逐通道乘法、引擎孔洞与滑动(.engine-frame)、磁贴名称与悬停边框(#tile-decor)、受光点与光照变量
-  js/settings.js          设置面板（外观/光照/自动登录/数据/关于）：上下表面颜色、字体与两种高亮颜色、签名/提示语、光照参数、校园网凭据、数据导入导出/清空历史；开关面板时调 `EHP.holes.setPanel()`
+  js/settings.js          终端设置、外观/光照/数据/关于及保存队列
   js/main.js              启动接线：ensureDefaults → settings（先应用背景色/文字明暗）→ **await search/shortcuts.init** → 统一挖孔 → 快捷键
 ```
 
-脚本加载顺序（defer，共享 `window.EHP` 命名空间）：storage → campus → net → search → shortcuts → holes → settings → main。
+脚本加载顺序（defer，共享 `window.EHP` 命名空间）：storage → net → search → shortcuts → holes → settings → main。
 
 ## 存储 Schema（chrome.storage.local）
 
@@ -67,16 +66,13 @@ extension/                ★ 扩展根目录（安装时「加载解压缩的�
 | `shortcuts` | `[{ id, title, url }]` | url 一定是带 http(s):// 的绝对地址 |
 | `searchHistory` | `[{ q, engine, ts }]` | 新→旧，上限 1000，相同关键词去重置顶 |
 | `iconCache` | `{ 页面地址或域名: dataURL }` | 浏览器图标按页面缓存，在线服务按域名缓存。最多 150 条，写入以 `iconCache` Web Lock 互斥，FIFO 淘汰 |
-| `campusCredentials` | `{ username, password }` | 当前 Edge 配置下的可读凭据，由「设置 → 自动登录」保存与清除。独立于 `settings` 和备份 |
-| `settings` | `{ wordmark, placeholder, sheetColor, groundBg, textColor, highlightColor1, highlightColor2, light: { color, diameter(200–1200px), intensity(0.1–1), height(1–50, 默认 10), gap(0.1–5, 默认 1), ambient(0–60, 默认 30) } }` | `sheetColor` 和 `groundBg` 为上下表面底色。`textColor` 接受 `#rrggbb`，默认值为 `#5b697e`，也用于输入框下划线和新增磁贴的虚线框、加号。`highlightColor1`（默认 `#d485ff`）用于主页，`highlightColor2`（默认 `#f8b568`）用于齿轮和设置滑块。两种高亮色一并重置。旧 `highlightColor` 自定义值迁到颜色 1。光源 `intensity` 是直射光最多能补的亮度，`light.color` 作为光谱逐通道相乘。清洗时迁移旧 `theme:'dark'`、`sheetBg`、`sheetBg1`、`glow.color/size/opacity` 和 `light.tint`，丢弃旧 `image*`、`accent` 和 `light.shadow`。settings.js 调 `EHP.holes.applyLightSettings()` 应用光照 |
+| `settings` | `{ wordmark, placeholder, sheetColor, groundBg, textColor, highlightColor1, highlightColor2, light: { color, diameter(200–1200px), intensity(0.1–1), height(1–50, 默认 10), gap(0.1–5, 默认 1), ambient(0–60, 默认 30) } }` | `sheetColor` 和 `groundBg` 为上下表面底色。`textColor` 接受 `#rrggbb`，默认值为 `#5b697e`，也用于输入框下划线和新增磁贴的虚线框、加号。`highlightColor1`（默认 `#d485ff`）用于主页，`highlightColor2`（默认 `#f8b568`）用于内描边、候选来源与删除入口、回车图标及设置滑块。两种高亮色一并重置。旧 `highlightColor` 自定义值迁到颜色 1。光源 `intensity` 是直射光最多能补的亮度，`light.color` 作为光谱逐通道相乘。清洗时迁移旧 `theme:'dark'`、`sheetBg`、`sheetBg1`、`glow.color/size/opacity` 和 `light.tint`，丢弃旧 `image*`、`accent` 和 `light.shadow`。settings.js 调 `EHP.holes.applyLightSettings()` 应用光照 |
 
-首次运行由 `ensureDefaults()` 懒初始化（无 background service worker，刻意保持零后台）。
+首次运行由 `ensureDefaults()` 懒初始化（无 background service worker，刻意保持零后台）。打开新标签页时，初始化还会移除旧版的校园网凭据存储键 `campusCredentials`。
 
 JSON 备份为覆盖式恢复。导入前校验 `shortcuts` 和 `searchHistory` 均为数组（允许空数组）、`engine` 为 `bing` 或 `google`、`settings` 为对象，再清洗条目、迁移旧设置并一次写入。旧备份缺少字体色或高亮色时使用对应默认值，旧的自动字体色 `null` 也按默认值处理。普通设置修改按字段合并写入，设置写入、备份读取与导入共用 `settings` Web Lock。
 
-历史候选以左侧的线框时钟标识，悬停时右侧显示线框垃圾桶，悬停底色过渡与主搜索按钮同为 150 ms。删除按钮拦截 `mousedown`，用 `click` 删除，以免触发所在行的搜索。记录、删除、清空、导入与默认初始化共用以 `searchHistory` 命名的 Web Lock，候选以共享锁读取。在线结果追加到当时仍显示的历史候选之后。
-
-`EHP.campus.detect()` 从清华门户的查询参数或页面获取 `ac_id`。单个入口失败后继续尝试其他入口。有线网可经 `http://login.tsinghua.edu.cn/index_1.html` 触发认证页，HTTP 发现只读接入参数，之后确认 HTTPS 认证主机可达。点击首行时 `EHP.campus.login()` 使用 SRun challenge 认证，携带登录数据的请求只允许发往清华 HTTPS 认证主机，禁止重定向。各标签页以 `campusLogin` Web Lock 互斥提交。认证结束或主页恢复可见时复测公网连通性。
+历史候选左侧显示 `History`，右侧的 `Delete` 拦截 `mousedown` 并在 `click` 删除本条。记录、删除、清空、导入与默认初始化共用名为 `searchHistory` 的 Web Lock，候选以共享锁读取。在线结果追加到当时仍显示的历史候选之后，来源显示实际返回结果的引擎。
 
 ## 外部端点
 
@@ -86,7 +82,6 @@ JSON 备份为覆盖式恢复。导入前校验 `shortcuts` 和 `searchHistory` 
 | 联想-Bing | `https://api.bing.com/osjson.aspx?query=` | 同上 |
 | 网络探针-国内 | msftconnecttest / baidu favicon / bing favicon | 微软探针要求 HTTP 200 与固定正文 `Microsoft Connect Test`。favicon 校验响应类型。一轮全失败即「离线」 |
 | 网络探针-国外 | www.google.com generate_204 / 同域 favicon.ico（**不用** gstatic 等其他 Google 域名） | 分别校验 204 和图标响应类型。一轮全失败即「不可达」 |
-| 清华校园网 | `login.tsinghua.edu.cn` 发现接入参数，支持 HTTPS 与有线网 HTTP 入口。`https://auth4.tsinghua.edu.cn` 或 `https://auth6.tsinghua.edu.cn` 完成认证 | 各入口都无法确认时显示「无网络」。认证失败弹窗显示原因 |
 | favicon | 扩展自己的 `_favicon/` 读取 Edge 已保存的图标。在线兜底按域名依次查 `https://icons.duckduckgo.com/ip3/{domain}.ico` 和 `https://www.google.com/s2/favicons?domain=` | 跳过通用占位和无法解码的图标，最终用高亮颜色 1 显示首字母 |
 
 ## 已知坑（改代码前必读）
@@ -98,22 +93,27 @@ JSON 备份为覆盖式恢复。导入前校验 `shortcuts` 和 `searchHistory` 
 5. favicon 小于 64 字节视为占位图，直接走兜底；
 6. 重新加载扩展必须从**同一路径**加载，否则 extension id 变化会导致存储「丢失」；
 7. `color-mix()` 与 `:root[data-tone]` 变量切换依赖较新 Chromium（Edge 111+），当前目标环境可接受；
-8. **配色必须在 boot 最早阶段应用**（`settings.init` 先于渲染模块执行），避免闪现默认配色。`--text` 供两层使用，`data-tone` 根据下表面底色选择状态色、轨道灰线和阴影。`--highlight-1` 供主页各层使用，`--highlight-2` 供设置面板和齿轮使用。CSS 初始配色与存储默认值保持一致。
+8. **配色必须在 boot 最早阶段应用**（`settings.init` 先于渲染模块执行），避免闪现默认配色。`--text` 供两层使用，`data-tone` 根据下表面底色选择状态色、轨道灰线和阴影。`--highlight-1` 用于外框及上层装饰。`--highlight-2` 用于下层内描边、回车图标、候选来源与删除入口及设置滑块。CSS 初始配色与存储默认值保持一致。
 9. HTML5 拖拽排序不支持触屏（桌面 Edge 是主场景，可接受）；磁贴内链接/图片需 `-webkit-user-drag: none` 防止拖出链接；
 10. 光照参数（全部由物理几何推导，改默认值前先想清楚单位）：`PX_PER_UNIT = 70`（世界单位→屏幕像素，光源高度 10 → 700px，**只影响剖面视觉尺度**）；`gapK = gap/height`（放大与偏移比例）；`patchDilation = (直径/2) × gapK`（半影带宽 px），`σ = patchDilation/2`；`shMax` 按视口对角线的一半动态计算（**不要改回固定值**，固定 120px 曾导致远处角标透光区不再移动）；**光照 = 逐通道乘法**：`光照倍数 = 环境光 + (1 − 环境光) × 光源强度 × 光谱 × 可见比例`，`光谱 = hexToRgbUnit(光色)`（纯黑 ⇒ 全 0 ⇒ 只剩环境光）；`encodeMul()` 把倍数编码成 `rgba(α,c)`（`α = 1 − min(m)`、`c = (m − min)/(1 − min)`）交给 `mix-blend-mode: multiply` 还原；**遮挡阴影倍数 = 环境光 ÷ 该点光照**（把直射光"除"掉），因此纯黑光色时阴影自动消失（`--shade-alpha`/`effectiveIntensity()` 均已删除）；
 11. 裁剪/图片相关实现已整体移除（v1.3.0），不要再引入 `bgImage` 之类的存档键；
-12. 角标在**每个新标签页**都从「检测中」重新开始——离线判定必须一轮内完成（全探针失败即显示），不能用多轮去抖，否则断网时用户长时间看到「检测中」；
+12. 终端延迟在**每个新标签页**都从「检测中」重新开始——离线判定必须一轮内完成（全探针失败即显示），不能用多轮去抖，否则断网时用户长时间看到「检测中」；
 13. **板材无显隐状态**：#wall-layer 常驻（旧 boot-no-anim / body.has-image 机制已全部移除），其内容就是 `--sheet-bg` 单色 —— **不要再往上加贴图/纹理层**（v1.3.0 试过并整体回退），板材与下表面的区分完全靠阴影与光照体现；
-14. **层叠上下文陷阱 + 分层必须与光照一致**：`.main` 与 `.search-area` 绝不能设 z-index（会生成层叠上下文，把签名/候选下拉困在板材之下）——由 `.search-box`/`.shortcuts`/`.net-panel`/`.settings-btn`/`.engine-row`（**z1 控件层**）、`#ground-lit`/`#ground-shadow`（**z2 下表面光照，必须在控件之上、板材之下**）、`#wall-layer`（z3）、`.wordmark`/`#tile-decor`（z4）、`#sheet-lit`（**z5 上表面光照，必须在装饰之上、候选之下**）、`.suggestions`（z6）各自分层。所有光照层都 `pointer-events: none`。⚠ 把元素放到对应光照层**之上**就等于「不受光照」——签名、磁贴名称、引擎边框都必须留在 z4；
-15. **壁孔/装饰更新时机**：任何移动控件的布局变化后都要 `EHP.holes.schedule()`——窗口缩放、签名显隐（applyWordmark）、磁贴渲染（render 调 syncTiles）、拖动中（dragover）；磁贴集合增删后必须调 `EHP.holes.syncTiles()`（重建装饰元素）；新增固定控件时在 holes.js 的 FIXED 表登记；⚠ **被挖孔的控件自身尺寸必须稳定**——尺寸随内容变化会让孔位滞后于新尺寸，表现为「阴影/边框分离」（网络角标曾用 `min-width` 被「检测中…」撑宽，现已固定宽度 132px + 文本 `flex:1`）；⚠ **同理不要给被挖孔的控件加 `transform`**：齿轮曾用 `.settings-btn:hover { transform: rotate(30deg) }` 做悬停旋转，而旋转后的 `getBoundingClientRect()` 会胀成 38·(cos30+sin30) ≈ 52px，导致悬停时孔忽大忽小、设置面板收回时先缩成"大一圈"的形状再跳成小圆（v1.3.0 实测）——旋转要转**里面的图标**（`.settings-btn:hover svg`）；
+14. **光照与层叠保持一致**。`.main` 与 `.search-area` 保持无层叠上下文。搜索框、引擎按钮、磁贴、终端、内描边和设置都在下层 z1，接受 z2 下表面光照和遮挡阴影。板材在 z3，磁贴名称、悬停边框和引擎外框等装饰在 z4，z5 上表面光照用孔洞蒙版避开下层。所有光照层都设置 `pointer-events: none`。
+15. **壁孔与装饰更新时机**。控件布局变化后调 `EHP.holes.schedule()`，磁贴集合变化后调 `EHP.holes.syncTiles()`。维持被挖孔控件的尺寸和坐标稳定，使用实际边界更新孔洞和对应阴影。
 16. **SVG mask 必须显式设置区域**：`<mask>` 的 x/y/width/height（userSpaceOnUse）缺省时按百分比解析，会参照 0×0 的宿主 SVG 视口 → mask 区域为空 → 壁纸整层不可见（v1.2.0 实测踩坑，update() 中每次显式写全屏坐标）；
-17. **磁贴名称由 JS 绘制在上层**：下层 `.tile-title` 只作占位（visibility:hidden，维持布局尺寸），实际名称由 holes.js 画在 `#tile-decor`（板材之上、上表面光照之下）。名称**就是编辑入口**：`.tile-decor-title.hover` 时才 `pointer-events: auto`，点击调 `EHP.shortcuts.edit(id)`（⚠ 传 id 而不是对象/元素，`shortcuts.edit` 内部现查数组，磁贴重渲染后旧引用一律失效——旧版"隐藏按钮转发"的坑就是这么来的）；`shortcuts.save()` 编辑时**就地改字段**而不是替换对象；⚠ 名称的**宽度要取整个磁贴**（`tileEl` 的 rect）而不是文字槽：文字槽宽度恰好等于文字宽度，短名称（如 "OA"）会因取整/渲染的细微差异被判溢出而显示成 "O…"（v1.3.0 实测 bug）；元素盒子与 `titleHit` 必须完全一致（上下各放宽 3px），否则会出现"悬停显示铅笔、点下去却穿透到下层磁贴"；
-18. **悬停由 JS 命中测试驱动**（`holes.js` 的 `applyHover()`）。名称 rect 控制下划线与铅笔，持续命中同一个图标 150 毫秒才开始绘制边框。移开、切换图标、失焦或打开设置时重置等待。1px 边框绘制在 `#tile-decor`，随图标孔定位并受上表面光照。边框内沿到孔边的距离取自引擎外围边框内沿到孔顶边的留白。路径从左上圆角中点逆时针描画。描画一旦开始就会画完，描画和擦除各用 300 毫秒。完整显示时使用闭合的实线，擦除时沿同一路径推进可见段的起点，擦完后移除节点。画完时如果指针已移开，随即开始擦除。设置孔会遮住相交的边框。边框的 `pointer-events` 为 `none`，点击和拖拽排序由图标处理。名称仅在悬停时接收点击，继续使用缓存的 rect 来避免光标在上下层间触发振荡。旧手绘渲染保存在 `src/hand-drawn-hover.js` 和 `src/hand-drawn-hover.css`，可复用 `--tile-stroke-start/end`。
-19. **设置输入框与光照滑块**。正文沿用「外观」的 12px 字号，分区通过标题和留白区分。文本和密码输入框透明，输入内容与名称按文字基线对齐，下划线跟随文字色，聚焦时加粗。重置配色、凭据和数据操作用原生按钮，外观是带同色下划线的文字。清除凭据和清空历史使用 `--offline` 的红色。`input[type="range"]` 保持原生拖拽和键盘交互，名称、轨道、数值在一行。用 `valueAsNumber` 和最小、最大值算出进度，在扣除竖标宽度的实际行程上定位分界。左边为 2px 高亮线，右边为 1px 灰线。
-20. **设置面板与设置孔共用几何**。`panelProgress` 以齿轮和 `.drawer` 的实测尺寸为两端。`paintPanel()` 将同一个圆角矩形用于 `#hole-mask`、下表面投影、面板自身 `clip-path` 及装饰遮挡。关闭后用 `visibility: hidden` 保留测量尺寸，用 `inert` 移除交互与键盘焦点。跨屏或缩放时 `syncPanel()` 重新测量两端，沿用当前动画进度。`PANEL_RX` 与面板 `border-radius` 保持一致，齿轮排在面板之后，透明 `#drawer-backdrop` 排在面板之前。面板底色沿用不透明的 `--ground-fill`。
-21. **复用透光投影蒙版**。`#shadow-field` 承载 `#shadow-mask`，由 `<use>` 引用 `#lit-patches`，整组透光区用一次 `feGaussianBlur`（`color-interpolation-filters="sRGB"`）。未触及偏移上限且仍在预留范围内时，以视口中心计算投影，鼠标移动只将整组平移 `−gapK × 指针位移`。同一帧的阴影渐变反向补偿蒙版位移，光心仍对准指针。布局、设置、孔形变化会更新投影，极端设置需要钳位时沿用逐孔投影公式。阴影沿用原有 2px 指针阈值。
-22. **光照渐变与指针位置分开更新**。`layoutLighting()` 在设置或视口尺寸变化时调用 `buildLightGradients()`，使用固定像素半径、居中绘制三个光斑。`moveLighting()` 在每个渲染帧用真实指针位置更新 `transform`，无额外帧率限制或量化。三个固定混合层保持 `mix-blend-mode: multiply`。下表面光照由板材遮住孔外部分，上表面光照用 `#hole-mask` 裁掉孔洞。保持光影层无过渡，候选列表也保持原有的无背景模糊样式。
-23. **multiply 不能以画布为混合底**：`#ground-base` 必须存在并带 `--ground-bg` 底色——html/body 的背景会被提升为**画布背景**，混合时不算「下面的内容」；若把下表面基底直接放在 body 上，孔内的光照就会退化成一层盖在画布上的灰纱。同理，任何新增的"要参与光照"的层，都要确认它下面有一个**真实元素**提供底色；
+17. **磁贴名称由 JS 绘制在上层**。下层 `.tile-title` 只作占位（`visibility: hidden`），实际名称画在 `#tile-decor` 并参与上表面光照。名称在命中时接收点击，调用 `EHP.shortcuts.edit(id)`。点击时按 id 查找最新数据，编辑表单在终端内，保存后更新对应项。名称盒子取整个磁贴的宽度，避免把 "OA" 等短名因取整误差截断。盒子与缓存的 `titleHit` 对齐，上下各放宽 3px。悬停 150 毫秒后，绝对定位的下划线从左向右描画 150 毫秒，止于名称末端，紧接着用 150 毫秒从线尾描画弯向上的 SVG 箭头。两段共用高亮颜色 1，装饰保持 `pointer-events: none`，名称保持原位。
+18. **悬停由 JS 命中测试驱动**（`holes.js` 的 `applyHover()`）。名称继续使用缓存的 rect 编辑快捷方式，图标持续命中 150 毫秒才开始绘制边框。移开、切换图标或失焦时重置等待。磁贴的 1px 高亮色 1 边框绘制在 `#tile-decor`，随图标孔定位并受上表面光照。引擎、快捷方式区域及悬停边框共用 `positionFrame()` 绘制 1px SVG 路径，保留亚像素坐标。磁贴内外描边与孔边的留白均为引擎外围边框内沿到孔顶边的距离。`#control-insets` 在控件层 z1，使用同一套孔位几何绘制搜索框、终端与磁贴的常驻内描边。回车图标只负责提交搜索。悬停路径从左上圆角中点逆时针描画。描画一旦开始就会画完，描画和擦除各用 300 毫秒。完整显示时使用闭合的实线，擦除时沿同一路径推进可见段的起点，擦完后移除节点。画完时如果指针已移开，随即开始擦除。边框的 `pointer-events` 为 `none`，点击和拖拽排序由图标处理。旧手绘渲染保存在 `src/hand-drawn-hover.js` 和 `src/hand-drawn-hover.css`，可复用 `--tile-stroke-start/end`。
+19. **设置输入框与光照滑块**。设置正文使用终端的 13px 字号，分区通过标题和留白区分。文本输入框透明，输入内容与名称按文字基线对齐，下划线跟随文字色，聚焦时加粗。重置配色和数据操作用原生按钮，外观是带同色下划线的文字。清空历史使用 `--offline` 的红色。`input[type="range"]` 保持原生拖拽和键盘交互，名称、轨道、数值在一行。用 `valueAsNumber` 和最小、最大值算出进度，在扣除竖标宽度的实际行程上定位分界。左边为 2px 高亮线，右边为 1px 灰线。
+20. **复用透光投影蒙版**。`#shadow-field` 承载 `#shadow-mask`，由 `<use>` 引用 `#lit-patches`，整组透光区用一次 `feGaussianBlur`（`color-interpolation-filters="sRGB"`）。未触及偏移上限且仍在预留范围内时，以视口中心计算投影，鼠标移动只将整组平移 `−gapK × 指针位移`。同一帧的阴影渐变反向补偿蒙版位移，光心仍对准指针。布局、设置、孔形变化会更新投影，极端设置需要钳位时沿用逐孔投影公式。阴影沿用原有 2px 指针阈值。
+21. **光照渐变与指针位置分开更新**。`layoutLighting()` 在设置或视口尺寸变化时调用 `buildLightGradients()`，使用固定像素半径、居中绘制三个光斑。`moveLighting()` 在每个渲染帧用真实指针位置更新 `transform`，无额外帧率限制或量化。三个固定混合层保持 `mix-blend-mode: multiply`。下表面光照由板材遮住孔外部分，上表面光照用 `#hole-mask` 裁掉孔洞。光影层直接跟随指针位置。
+22. **multiply 不能以画布为混合底**：`#ground-base` 必须存在并带 `--ground-bg` 底色——html/body 的背景会被提升为**画布背景**，混合时不算「下面的内容」；若把下表面基底直接放在 body 上，孔内的光照就会退化成一层盖在画布上的灰纱。同理，任何新增的"要参与光照"的层，都要确认它下面有一个**真实元素**提供底色；
+
+23. **主区按视口定位**。搜索区中线约在视口高度的 15% 处。快捷方式区域从视口 65% 处开始，左右边沿取引擎外框左边沿和搜索框右边沿。上层 `.shortcuts-frame` 用 1px 高亮色 1 绘制上边和两侧，顶部圆角与引擎外框一致，左右垂直延至页底。边框由 `#sheet-outlines` 和引擎轮廓共用孔洞蒙版。`fitShortcuts()` 按完整格位填入快捷方式，添加按钮在末尾。窗口缩小时用 `hidden` 隐藏余项，清除对应孔洞和上层装饰。DOM 和存储保留完整顺序，放大视口后重新填入可用格位。视口变化时用 `engineJump()` 将引擎孔洞直接对齐当前布局。
+
+24. **搜索候选与快捷方式编辑共用下层终端**。`layoutTerminal()` 让终端横向对齐快捷方式区域，上方保留引擎外框与搜索框之间的间距。高度按首行与 `EHP.search.maxRows` 条候选再加上下内边距计算，目前为 328px。矮屏限制终端高度并只显示完整候选行。终端孔、阴影、内描边共用矩形坐标，两路延迟按探测状态着色。搜索输入、签名和候选正文共用 13px 字号。编辑期间收起候选并使迟到的联想失效。点击表单外或聚焦其它控件时在捕获阶段退出编辑，保留目标控件的焦点行为。较短视口下表单可独立滚动。
+
+25. **终端设置**。首行右侧「设置」打开固定在终端中的四组选项，宽时分两列，窄时改为单列并可独立滚动。首行「返回」和 Esc 退出，点击或聚焦其它控件时让出终端。
 
 ## 开发调试循环
 
@@ -130,8 +130,8 @@ JSON 备份为覆盖式恢复。导入前校验 `shortcuts` 和 `searchHistory` 
 - **v1.0.2**：快捷方式协议归一化——无协议网址按目标选默认协议（回环+私网→http，其余→https，曾一律补 https 致 `127.0.0.1:3080` 打不开本地 HTTP 服务）；存量回环 https 链接自动迁移为 http；
 - **v1.1.0**：公开仓库准备——默认搜索框提示语改为「What shall we explore?」并可在设置中自定义（settings.placeholder，留空恢复默认）；关于区新增 AI 声明（GLM/智谱）与 GitHub 仓库链接；README 安装章节改为引导 Releases；
 - **v1.2.0**：双层挖孔布局——上层板材常驻 + 控件下层；挖孔按**方案 A**（孔 = 控件边界，焦点描边同形叠加，消除双框）；磁贴悬停/编辑按钮改由 JS 命中测试驱动（修复编辑按钮一碰就跳转的振荡 bug）；每磁贴图标独立开孔、标题/新建虚线框/编辑按钮在上层；图标去掉底片与边框、首字母按主题分档色相渲染；
-- **v2.2（当前源码）**。新增两种可重置的高亮色，整理设置面板样式，快捷方式悬停描画闭合细边框，搜索引擎显示空心图标轮廓。快捷方式可读取当前 Edge 配置已保存的网站图标。
-- **v2.1**。网络角标第一行显示联网或校园网登录状态，后两行显示国内、国外延迟。点击「可登录」在主页认证，凭据在设置中保存和清除。
+- **v2.3（当前源码）**。搜索候选、快捷方式编辑与设置集中在终端。两路网络延迟位于终端首行。搜索框上移，终端按最多 12 条候选定高。采用内置的更纱等宽字体，快捷方式、搜索框和终端共用内描边。删除校园网登录并清理旧凭据。
+- **v2.2**。新增两种可重置的高亮色，整理设置样式，快捷方式悬停绘制闭合细边框，搜索引擎显示空心轮廓。快捷方式可读取当前 Edge 配置已保存的网站图标。
 - **v2.0.3**。搜索下拉列表支持单条删除历史。历史候选左侧显示线框时钟，悬停时右侧显示垃圾桶按钮。
 - **v2.0.2**。光斑与透光投影蒙版可独立平移，常规指针移动复用投影几何。设置面板按自己的孔洞裁剪，跨屏或缩放时用新尺寸继续开合。备份通过结构校验后才覆盖本地数据。
 - **v2.0.1**：在 v2.0.0 之上修两处 + 两处搜索改进——① 指针移出窗口 / 窗口失焦后，光影**停在离开前的状态**（旧版 `clearPointer()` 把 `mouse.seen` 置回 false 并强刷：受光点跳回画面中心、所有透光区偏移归零，离开与回来各抖一次；现在只标记 `mouse.away`，`applyHover` 据此停止命中）；② 搜索框**聚焦即列出最近 8 条历史**（空输入、清空输入时同样显示；开页自动聚焦走新增的 `EHP.search.focusQuiet()`，不会每次新标签页都弹列表）；③ ↑↓ 选择候选时把候选文本**写回搜索框**、光标停在末尾（必须直接赋 `.value`——不触发 `input` 事件，列表才不会被立刻重新过滤），可「输一两个字 → ↑↓ 补全 → 接着输入」；另修 ↑ 从"未选中"会落到倒数第二条的边界问题；④ 设置页「关于」的版本号改为从 `chrome.runtime.getManifest().version` 读取（v2.0.0 曾漏改 HTML 里的硬编码）；
@@ -140,7 +140,7 @@ JSON 备份为覆盖式恢复。导入前校验 `shortcuts` 和 `searchHistory` 
 
 ## 变更习惯
 
-- 版本号采用「主版本.次版本」格式，例如 `2.2`；
+- 版本号采用「主版本.次版本」格式，例如 `2.3`；
 - 完成改动后：同步更新 README（面向用户）与本文件（面向 LLM）中受影响的部分；
 - 不要提交 `data/` 下的用户备份；不要引入构建工具/框架依赖；
 - 提交信息使用中文；

@@ -14,27 +14,20 @@
     google: 'https://www.google.com/search?q='
   };
 
-  const SVG_SEARCH = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>';
-  const SVG_CLOCK = `<svg viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="搜索历史"
-    fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="12" cy="12" r="9"/>
-    <path d="M12 7.5v4.5l3 2"/>
-  </svg>`;
-  const SVG_TRASH = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
-    fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M4 7h16M9 7V5h6v2M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M10 11v5m4-5v5"/>
-  </svg>`;
-
-  /* 空输入时最多列出几条历史 */
-  const EMPTY_LIMIT = 8;
+  const SOURCE_LABELS = { history: 'History', bing: 'Bing', google: 'Google' };
+  const MATCHING_HISTORY_LIMIT = 4;
+  const ONLINE_SUGGESTION_LIMIT = 8;
 
   const searchWrap = document.getElementById('search-wrap');
   const input = document.getElementById('search-input');
   const searchBtn = document.getElementById('search-btn');
   const listEl = document.getElementById('suggestions');
+  const terminalHeader = document.getElementById('terminal-header');
+  const editor = document.getElementById('shortcut-editor');
   const switchEl = document.getElementById('engine-switch');
 
   let engine = 'bing';
+  let rowLimit = 0;
   let items = [];        // 历史项另外保留原始记录和存储位置
   let shownQuery = '';   // 当前列表对应的查询，方向键补全时保留原查询
   let activeIndex = -1;
@@ -46,6 +39,7 @@
   async function init() {
     engine = await EHP.storage.get(EHP.storage.KEY.engine, 'bing');
     renderSwitch();
+    input.setAttribute('aria-controls', listEl.id);
     /* 首次按存储里的引擎"直接落位"：不要先按 HTML 默认引擎挖孔再滑过来 */
     if (EHP.holes) EHP.holes.engineJump();
 
@@ -64,48 +58,55 @@
 
     /* 聚焦即亮候选：空输入时直接给最近历史（用户要求：不必先输入一个字才出现）；
        Esc 关掉列表后再点一下输入框也能重新打开 */
-    input.addEventListener('focus', function () {
-      if (quietFocus) {
-        quietFocus = false;
-        return;
-      }
+    input.addEventListener('focus', function (e) {
+      if (quietFocus || (visibleCount() && isSearchFocus(e.relatedTarget))) return;
       openForFocus();
     });
     input.addEventListener('click', function () {
-      if (listEl.hidden) openForFocus();
+      if (!visibleCount()) openForFocus();
     });
 
     input.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        if (listEl.hidden || !items.length) return;
+        const count = visibleCount();
+        if (!count) return;
         e.preventDefault();
         const dir = e.key === 'ArrowDown' ? 1 : -1;
         /* 从"未选中"进入时：↓ 选第一条、↑ 选最后一条（旧版 ↑ 会落到倒数第二条） */
-        if (activeIndex < 0) activeIndex = dir === 1 ? 0 : items.length - 1;
-        else activeIndex = (activeIndex + dir + items.length) % items.length;
+        if (activeIndex < 0) activeIndex = dir === 1 ? 0 : count - 1;
+        else activeIndex = (activeIndex + dir + count) % count;
         updateActive();
         /* 边选边把候选文本写回搜索框（光标停在末尾），于是可以
            「敲一两个字 → ↑↓ 补全 → 接着敲后面的字」 */
         syncInputToActive();
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (activeIndex >= 0 && items[activeIndex]) input.value = items[activeIndex].text;
+        if (activeIndex >= 0 && activeIndex < visibleCount()) input.value = items[activeIndex].text;
         doSearch();
       }
     });
 
-    searchWrap.addEventListener('focusout', function (e) {
-      if (searchWrap.contains(e.relatedTarget)) return;
+    function isSearchFocus(element) {
+      return searchWrap.contains(element) || terminalHeader.contains(element) || listEl.contains(element);
+    }
+    function hideOnBlur(e) {
+      if (isSearchFocus(e.relatedTarget)) return;
       setTimeout(function () {
-        if (!searchWrap.contains(document.activeElement)) hide();
+        if (!isSearchFocus(document.activeElement)) hide();
       }, 120);
-    });
-    searchWrap.addEventListener('keydown', function (e) {
+    }
+    function hideOnEscape(e) {
       if (e.key === 'Escape') {
         if (document.activeElement !== input) focusQuiet();
         hide();
       }
-    });
+    }
+    searchWrap.addEventListener('focusout', hideOnBlur);
+    listEl.addEventListener('focusout', hideOnBlur);
+    terminalHeader.addEventListener('focusout', hideOnBlur);
+    searchWrap.addEventListener('keydown', hideOnEscape);
+    listEl.addEventListener('keydown', hideOnEscape);
+    terminalHeader.addEventListener('keydown', hideOnEscape);
 
     searchBtn.addEventListener('click', doSearch);
   }
@@ -118,6 +119,7 @@
   }
 
   async function onInput() {
+    if (!editor.hidden) return;
     const q = input.value.trim();
     if (!q) {
       /* 清空输入时不清空列表：退回"最近历史"模式 */
@@ -129,7 +131,7 @@
 
     /* 1) 本地历史候选（离线也可用） */
     const history = await EHP.storage.getHistory();
-    if (my !== gen) return;
+    if (my !== gen || !editor.hidden) return;
     const local = historyItems(history, q);
     shownQuery = q;
     items = local;
@@ -137,22 +139,19 @@
 
     /* 2) 在线联想（选中引擎优先，失败自动换备用引擎） */
     const online = await fetchSuggestions(q);
-    if (my !== gen) return;
+    if (my !== gen || !editor.hidden) return;
     /* 等线上返回期间可能删过历史。用现有行接续，同时过滤请求开始时已出现的词。 */
     const seen = new Set(local.concat(items).map(it => it.text.toLowerCase()));
-    const extra = online
-      .filter(function (t) { return !seen.has(t.toLowerCase()); })
-      .map(function (t) { return { text: t, source: 'online' }; });
-    const start = items.length;
-    items = items.concat(extra).slice(0, 10);
-    for (let i = start; i < items.length; i++) appendItem(items[i], i);
-    listEl.hidden = !items.length;
+    const extra = online.filter(function (it) { return !seen.has(it.text.toLowerCase()); });
+    const start = visibleCount();
+    items = items.concat(extra);
+    render(start);
   }
 
   function historyItems(history, q) {
     if (!Array.isArray(history)) return [];
     const lower = q.toLowerCase();
-    const limit = q ? 4 : EMPTY_LIMIT;
+    const limit = q ? MATCHING_HISTORY_LIMIT : history.length;
     const local = [];
     for (let i = 0; i < history.length && local.length < limit; i++) {
       const entry = history[i];
@@ -167,9 +166,10 @@
 
   /* 历史本身是"新的在前"（storage.recordSearch 用 unshift），取前 N 条即可 */
   async function showHistory() {
+    if (!editor.hidden) return;
     const my = ++gen;
     const history = await EHP.storage.getHistory();
-    if (my !== gen) return;
+    if (my !== gen || !editor.hidden) return;
     shownQuery = '';
     items = historyItems(history, shownQuery);
     activeIndex = -1;
@@ -196,14 +196,20 @@
 
   /* 程序化聚焦且不弹候选：开页自动聚焦搜索框时用 */
   function focusQuiet() {
-    quietFocus = true;
-    input.focus();
+    if (document.activeElement !== input) {
+      quietFocus = true;
+      input.focus();
+      quietFocus = false;
+    }
   }
 
   async function fetchSuggestions(q) {
     const order = [engine, engine === 'bing' ? 'google' : 'bing'];
-    for (let i = 0; i < order.length; i++) {
-      try { return await suggestFrom(order[i], q); } catch (e) { /* 试下一个 */ }
+    for (const source of order) {
+      try {
+        const texts = await suggestFrom(source, q);
+        return texts.map(text => ({ text, source }));
+      } catch (e) { /* 试下一个 */ }
     }
     return [];
   }
@@ -216,27 +222,29 @@
         ? 'https://suggestqueries.google.com/complete/search?client=chrome&q=' + encodeURIComponent(q)
         : 'https://api.bing.com/osjson.aspx?query=' + encodeURIComponent(q);
       const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('搜索联想请求失败');
       /* 手动按 UTF-8 解码，避免响应头 charset 声明错误导致中文乱码 */
       const buf = await res.arrayBuffer();
       const data = JSON.parse(new TextDecoder('utf-8').decode(buf));
       const list = Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [];
       return list
         .filter(function (s) { return typeof s === 'string' && s && s.length <= 100; })
-        .slice(0, 8);
+        .slice(0, ONLINE_SUGGESTION_LIMIT);
     } finally {
       clearTimeout(timer);
     }
   }
 
   async function removeHistory(item) {
+    const my = gen;
     const history = await EHP.storage.removeSearch(item.entry, item.historyIndex);
-    if (listEl.hidden) return;
+    if (my !== gen || !editor.hidden) return;
 
     const selected = items[activeIndex];
     const local = historyItems(history, shownQuery);
     const seen = new Set(local.map(it => it.text.toLowerCase()));
-    const online = items.filter(it => it.source === 'online' && !seen.has(it.text.toLowerCase()));
-    items = local.concat(online).slice(0, 10);
+    const online = items.filter(it => it.source !== 'history' && !seen.has(it.text.toLowerCase()));
+    items = local.concat(online);
     activeIndex = selected && selected !== item
       ? items.findIndex(it => it.source === selected.source && it.text === selected.text)
       : -1;
@@ -247,7 +255,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sug-delete';
-    button.innerHTML = SVG_TRASH;
+    button.textContent = 'Delete';
     button.title = '删除这条历史';
     button.setAttribute('aria-label', '删除搜索历史 ' + item.text);
     let deleting = false;
@@ -275,40 +283,53 @@
     const isHistory = it.source === 'history';
     const li = document.createElement('li');
     li.className = 'sug' + (i === activeIndex ? ' active' : '');
-    const icon = document.createElement('span');
-    icon.className = isHistory ? 'sug-icon sug-history-icon' : 'sug-icon';
-    icon.innerHTML = isHistory ? SVG_CLOCK : SVG_SEARCH;
+    const source = document.createElement('span');
+    source.className = 'sug-source';
+    source.textContent = SOURCE_LABELS[it.source];
     const text = document.createElement('span');
     text.className = 'sug-text';
     text.textContent = it.text; /* 接口数据不可信，一律 textContent */
-    li.appendChild(icon);
+    li.appendChild(source);
     li.appendChild(text);
     if (isHistory) {
       li.appendChild(deleteButton(it));
     }
     li.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
       e.preventDefault();
       chooseIndex(i);
     });
     listEl.appendChild(li);
   }
 
-  function render() {
-    if (listEl.contains(document.activeElement)) focusQuiet();
-    listEl.textContent = '';
-    items.forEach(appendItem);
-    listEl.hidden = !items.length;
+  function visibleCount() {
+    return editor.hidden ? Math.min(items.length, rowLimit) : 0;
+  }
+
+  function layoutSuggestions(rows) {
+    if (rows === rowLimit) return;
+    rowLimit = rows;
+    render();
+  }
+
+  function render(start = 0) {
+    const count = visibleCount();
+    if (activeIndex >= count) activeIndex = -1;
+    if (listEl.contains(document.activeElement) && !start) focusQuiet();
+    listEl.hidden = !count;
+    listEl.inert = !count;
+    if (!start || !count) listEl.replaceChildren();
+    for (let i = start; i < count; i++) appendItem(items[i], i);
   }
 
   function updateActive() {
     Array.prototype.forEach.call(listEl.children, function (li, i) {
       li.classList.toggle('active', i === activeIndex);
-      if (i === activeIndex) li.scrollIntoView({ block: 'nearest' });
     });
   }
 
   function chooseIndex(i) {
-    if (!items[i]) return;
+    if (i >= visibleCount()) return;
     input.value = items[i].text;
     doSearch();
   }
@@ -324,11 +345,16 @@
   function hide() {
     /* 代际号 +1：丢掉还在路上的异步结果，避免"失焦后列表又被一次迟到的渲染弹出来" */
     gen++;
-    listEl.hidden = true;
-    listEl.textContent = '';
     items = [];
     activeIndex = -1;
+    render();
   }
 
-  EHP.search = { init: init, focusQuiet: focusQuiet };
+  EHP.search = {
+    init: init,
+    focusQuiet: focusQuiet,
+    layoutSuggestions: layoutSuggestions,
+    hideSuggestions: hide,
+    maxRows: MATCHING_HISTORY_LIMIT + ONLINE_SUGGESTION_LIMIT
+  };
 })();

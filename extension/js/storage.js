@@ -14,7 +14,6 @@
     iconCache: 'iconCache',    // { 页面地址或域名: dataURL }
     settings: 'settings'       // 外观与光照
   };
-  const CAMPUS_CREDENTIALS = 'campusCredentials';
 
   const HISTORY_CAP = 1000;   // 最多保留 1000 条搜索历史
   const ICON_CACHE_CAP = 150; // 图标缓存最多 150 条
@@ -105,22 +104,14 @@
     });
   }
 
-  function getCampusCredentials() {
-    return get(CAMPUS_CREDENTIALS, null);
-  }
-
-  function saveCampusCredentials(username, password) {
-    return set(CAMPUS_CREDENTIALS, { username, password });
-  }
-
-  function clearCampusCredentials() {
-    return chrome.storage.local.remove(CAMPUS_CREDENTIALS);
-  }
-
   /* 首次运行懒初始化默认值；任何新设备克隆仓库后都是全新主页 */
   function ensureDefaults() {
     return navigator.locks.request(KEY.history, async function () {
-      const all = await getAll();
+      /* 升级后清理已下线功能的旧凭据。 */
+      const [all] = await Promise.all([
+        getAll(),
+        chrome.storage.local.remove('campusCredentials')
+      ]);
       const patch = {};
       if (all[KEY.shortcuts] === undefined) patch[KEY.shortcuts] = DEFAULT_SHORTCUTS;
       if (all[KEY.engine] === undefined) patch[KEY.engine] = 'bing';
@@ -235,9 +226,6 @@
     get: get,
     set: set,
     updateSettings: updateSettings,
-    getCampusCredentials: getCampusCredentials,
-    saveCampusCredentials: saveCampusCredentials,
-    clearCampusCredentials: clearCampusCredentials,
     ensureDefaults: ensureDefaults,
     getHistory: getHistory,
     recordSearch: recordSearch,

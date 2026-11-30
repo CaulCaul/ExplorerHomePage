@@ -1,16 +1,31 @@
 /* Explorer Home Page 新标签页样式：上表面 = --sheet-bg、下表面 = --ground-bg（都由设置注入）
  * 字体色跨两层共用。高亮色 1 用于主页，高亮色 2 用于设置。 */
 
+@font-face {
+  font-family: "Sarasa Fixed SC";
+  src: url("fonts/SarasaFixedSC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sarasa Fixed SC";
+  src: url("fonts/SarasaFixedSC-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
 /* ---------- 基础变量 ----------
    ⚠ 这一块不能缺：某个自定义属性全程没有定义时，引用它的**整条声明**会被判为
    「invalid at computed-value time」而回落到初始值，表现为：
      · `border: 1px solid var(--border)` → 直接不画线（设置面板分割线、引擎外扩框消失）
-     · `background: var(--panel-strong)` → 变透明（快捷方式编辑弹窗没有背景板）
-     · `background: var(--good)` 之类 → 变透明（网络角标的速度圆点不见了）
+     · `background: var(--panel-strong)` → 变透明（提示条没有背景板）
+     · `color: var(--good)` 之类 → 回退到继承色（延迟状态失去颜色）
    v1.3.0 重写配色时漏掉了整块基础定义，上述三个 bug 都由此而来。
    面板/描边一律用 color-mix 从**当前文字色**混出：任何底色都能自动适配，
    不要写死 rgba(255, 255, 255, …) 这类只对深色成立的"光"。 */
 :root {
+  --search-text-size: 13px;
   --text: #5b697e;
   --text-dim: var(--text);
   --sheet-text: var(--text);
@@ -22,14 +37,7 @@
   --fair: #d97706;
   --poor: #ea580c;
   --offline: #dc2626;
-  --net-login: #2563eb;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
-  /* 下表面的"材质"（#ground-base 的底色、.drawer 的面板底色）：
-     单色平面方案下它**就是** --ground-bg，只是多一个变量名，
-     好让「基底」与「面板」共用同一份底色、且 #ground-base 始终有真实底色可供 multiply 混合
-     （⚠ 曾经既没在 CSS 定义、JS 也没注入 → 两条声明同时失效：#ground-base 变透明、
-     设置面板变成"没有背景板"） */
-  --ground-fill: var(--ground-bg, #eff3f9);
   --panel: color-mix(in srgb, var(--text) 8%, transparent);
   --border: color-mix(in srgb, var(--text) 20%, transparent);
   --surface: color-mix(in srgb, var(--ground-bg, #ffffff) 94%, var(--text) 6%);
@@ -43,7 +51,6 @@
   --fair: #fbbf24;
   --poor: #fb923c;
   --offline: #f87171;
-  --net-login: #60a5fa;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
 }
 
@@ -57,136 +64,36 @@ html, body {
 }
 
 body {
-  font-family: system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "Sarasa Fixed SC", monospace;
   color: var(--text);
   /* 画布底色：⚠ 真正参与 multiply 混合的是 #ground-base，写在 body 上只影响滚动条/过卷区域 */
   background: var(--ground-bg);
   background-attachment: fixed;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
-button { font-family: inherit; }
-
-/* ---------- 设置入口（右上角齿轮） ---------- */
-
-.settings-btn {
-  position: fixed;
-  top: 14px;
-  right: 16px;
-  z-index: 1; /* 控件层 z1：位于光照层（z2）与板材（z3）之下 —— ⚠ 控件必须在光照层之下，否则阴影压到图标上时图标还是亮的 */
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  color: var(--highlight-2);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  backdrop-filter: blur(10px);
-  cursor: pointer;
-}
-
-/* ⚠ 悬停旋转必须转**里面的图标**、不能转按钮本身：按钮一旦被旋转，getBoundingClientRect() 会胀成 ~52px（38×(cos30+sin30)），而挖孔用的就是这个矩形
-   —— 于是悬停时孔位忽大忽小、收回时先缩成大一圈再跳变（v1.3.0 实测 bug） */
-.settings-btn svg { transition: transform 0.25s; }
-
-.settings-btn:hover svg { transform: rotate(30deg); }
-
-/* ---------- 网络状态角标（左下角） ---------- */
-
-.net-panel {
-  position: fixed;
-  left: 16px;
-  bottom: 16px;
-  z-index: 1; /* 控件层：位于光照层之下、板材之下 */
-  width: 132px; /* 固定宽度：文本长度变化不再撑开控件（否则孔位/阴影会与边框错位） */
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  backdrop-filter: blur(10px);
-}
-
-.net-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-  border-radius: 8px;
-  transition: color 0.15s, background 0.15s;
-}
-
-.net-row:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-}
-
-.net-status {
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.net-status:disabled { color: var(--text-dim); background: transparent; cursor: default; }
-.net-status[data-state="online"] { color: var(--good); }
-.net-status[data-state="ready"] { color: var(--poor); }
-.net-status[data-state="signing-in"] { color: var(--net-login); }
-.net-status:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-
-.net-name { width: 2.6em; flex: none; user-select: none; }
-
-.net-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  flex: none;
-}
-
-/* 文本占据剩余宽度并右对齐：长度变化不再影响控件尺寸 */
-.net-text { flex: 1; min-width: 0; text-align: right; white-space: nowrap; }
+button, input, select, textarea { font-family: inherit; }
 
 /* ---------- 主区域布局 ---------- */
-/* 层结构：下表面基底(0) < 控件(z1) < 下表面光照 + 遮挡阴影(z2) < 板材(z3) < 装饰/签名(z4) < 上表面光照(z5) < 候选下拉(z6)，抽屉/弹窗/Toast
+/* 层结构：下表面基底(0) < 控件/终端(z1) < 下表面光照 + 遮挡阴影(z2) < 板材(z3) < 装饰(z4) < 上表面光照(z5)，Toast
    走 80+。⚠ 控件必须在**光照层之下**（否则阴影压到图标上时图标还是亮的），签名/标题等上层元素必须留在**上表面光照层之下**（否则它们不受光照影响）。
-   注意 .main 不设 z-index —— 会生成层叠上下文、把签名与候选下拉困在板材之下 */
+   .main 不设 z-index，让终端和快捷方式参与页面层叠。 */
 
 .main {
   position: relative;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 56px 16px 90px;
-}
-
-/* 签名属于上层：绘制在板材之上（文字色随上表面颜色自动切换） */
-.wordmark {
-  position: relative;
-  z-index: 4;
-  font-size: 13px;
-  letter-spacing: 0.42em;
-  color: var(--sheet-text-dim);
-  opacity: 0.85;
-  margin-bottom: 30px;
-  user-select: none;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.18);
+  height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max(30%, 48px) 1fr;
+  padding-inline: 16px;
 }
 
 /* ---------- 搜索区：引擎选择器与搜索框**同高并列** ---------- */
 
 .search-area {
+  position: relative;
+  align-self: center;
   display: flex;
-  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 12px;
@@ -223,16 +130,8 @@ button { font-family: inherit; }
 
 .engine-switch button svg { display: block; }
 
-/* 上表面（装饰层，压在板材之上）：外扩边框与两个图标等高（= 搜索框高度），框住两个图标的位置、标示孔洞可移动的范围 */
-.engine-frame {
-  position: absolute;
-  border: 1px solid var(--highlight-1);
-  border-radius: 14px;
-  pointer-events: none;
-}
-
-/* 轮廓随板材挖孔裁剪，一帧内与下表面露出的图标衔接。 */
-#engine-outlines {
+/* 上表面的引擎轮廓与快捷方式外框随板材挖孔裁剪。 */
+#sheet-outlines {
   position: absolute;
   inset: 0;
   -webkit-mask: url(#hole-mask);
@@ -248,8 +147,7 @@ button { font-family: inherit; }
 }
 
 .engine-outline path {
-  /* 小图标的描边略细，视觉上与外框接近。 */
-  stroke-width: 0.8px;
+  stroke-width: 1px;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
@@ -266,6 +164,7 @@ button { font-family: inherit; }
   position: relative;
   z-index: 1; /* 控件层：位于阴影/受光层之下、板材之下 */
   display: flex;
+  height: 48px;
   align-items: center;
   background: var(--panel);
   border: 0;
@@ -277,7 +176,7 @@ button { font-family: inherit; }
   flex: 1;
   min-width: 0;
   padding: 14px 18px;
-  font-size: 16px;
+  font-size: var(--search-text-size);
   color: var(--text);
   background: transparent;
   border: 0;
@@ -286,113 +185,184 @@ button { font-family: inherit; }
 
 #search-input::placeholder { color: var(--text-dim); opacity: 0.75; }
 
-/* 搜索按钮：悬停背景统一内缩 6px，圆角 = 外框 14px − 6px，与搜索框弧度嵌套一致 */
+/* 搜索按钮外缘内缩 6px，描边沿按钮自身的圆角。 */
 #search-btn {
+  position: relative;
   display: grid;
   place-items: center;
   width: 48px;
   flex: none;
   align-self: stretch;
   margin: 6px;
-  color: var(--highlight-1);
+  color: var(--highlight-2);
   background: transparent;
   border: 0;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.15s;
 }
 
-#search-btn:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
+/* ---------- 终端：下层的状态行、候选、快捷方式编辑和设置 ---------- */
 
-/* 搜索候选下拉 */
-
-.suggestions {
-  position: absolute;
-  top: 52px;
-  left: 0;
-  right: 0;
-  z-index: 6; /* 瞬态浮层：位于上表面光照之上（浮层不参与光影，保证可读） */
-  margin: 6px 0 0;
-  padding: 6px 0;
-  list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--border);
+.terminal-panel {
+  --terminal-row-height: 24px;
+  --terminal-gutter: 12px;
+  --terminal-indent: 0px;
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
   border-radius: 14px;
-  /* ⚠ 不要加 backdrop-filter：--surface 已经 97% 不透明，模糊根本看不见，
-     却会在每次光影更新时强制重做一次整块背景快照 + 模糊（鼠标移动时 GPU 瞬时占用的来源之一） */
-  box-shadow: var(--shadow);
-  max-height: 420px;
-  overflow-y: auto;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--search-text-size);
 }
 
-.sug {
+.terminal-header {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 16px;
-  font-size: 14px;
+  flex: 0 0 var(--terminal-row-height);
+  padding-inline: var(--terminal-indent) var(--terminal-gutter);
+  white-space: nowrap;
+}
+
+.terminal-latency {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
 
-.sug.active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.terminal-latency:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
 
-.sug-icon {
-  display: grid;
-  place-items: center;
-  color: var(--text-dim);
-  flex: none;
-}
-
-.sug-history-icon { color: var(--highlight-1); }
-
+.wordmark,
+#terminal-edit-title,
+#terminal-settings-title,
 .sug-text {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sug-delete {
-  display: grid;
-  place-items: center;
+#terminal-arrow, #terminal-edit-title, #terminal-settings-title { display: none; }
+.terminal-panel:has(.suggestions:not([hidden]), .terminal-editor:not([hidden])) .wordmark { display: none; }
+.terminal-panel:has(.suggestions:not([hidden])) #terminal-arrow { display: block; }
+.terminal-panel:has(.terminal-editor:not([hidden])) #terminal-edit-title { display: block; }
+
+#terminal-settings-toggle {
   flex: none;
-  width: 24px;
-  height: 24px;
+  margin-inline-start: auto;
+  font: inherit;
+}
+
+.terminal-panel:has(.suggestions:not([hidden]), .terminal-editor:not([hidden])) #terminal-settings-toggle,
+.terminal-panel:has(.terminal-settings:not([hidden])) .wordmark { display: none; }
+.terminal-panel:has(.terminal-settings:not([hidden])) #terminal-settings-title { display: block; }
+
+.suggestions { margin: 0; padding: 0; list-style: none; }
+
+.sug,
+.terminal-edit-row {
+  display: grid;
+  grid-template-columns: var(--terminal-indent) minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: var(--terminal-row-height);
+  padding-right: var(--terminal-gutter);
+}
+
+.sug { cursor: pointer; }
+.sug.active, .sug:hover, .sug:focus-within { background: var(--panel); }
+
+.sug-source,
+.terminal-edit-row > span {
+  padding-left: var(--terminal-gutter);
+  color: var(--highlight-2);
+}
+
+.sug-delete,
+.terminal-actions button {
+  justify-self: end;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: transparent;
-  color: var(--highlight-1);
+  color: var(--highlight-2);
+  font: inherit;
+  text-decoration: underline;
   cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: background 0.15s, opacity 0.15s;
 }
 
-.sug:hover .sug-delete,
-.sug:focus-within .sug-delete {
-  opacity: 1;
-  pointer-events: auto;
+.sug-delete { margin-left: 1ch; }
+.terminal-editor { overflow-y: auto; }
+
+.terminal-edit-row input {
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
+  background: transparent;
 }
 
-.sug-delete:hover,
-.sug-delete:focus-visible {
-  background: var(--panel);
+.terminal-edit-row input:focus {
+  outline: none;
+  border-color: var(--highlight-2);
+}
+
+.terminal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 2ch;
+  min-height: var(--terminal-row-height);
+  padding-inline: var(--terminal-gutter);
+}
+
+.terminal-actions button { color: var(--text); }
+#sc-delete, .terminal-error { color: var(--offline); }
+.terminal-error { margin: 0; padding-inline: var(--terminal-gutter); }
+
+.terminal-settings {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  container: terminal-settings / inline-size;
+}
+
+.terminal-settings-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 8px 24px;
+  padding: 2px var(--terminal-gutter) 6px;
+}
+
+@container terminal-settings (max-width: 460px) {
+  .terminal-settings-body { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- 快捷方式 ---------- */
 
 .shortcuts {
-  position: relative;
+  --shortcut-column-min: 84px;
+  position: absolute;
+  top: 65%;
+  bottom: 0;
   z-index: 1; /* 控件层：位于光照层之下、板材之下 */
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--shortcut-column-min), 1fr));
+  grid-auto-rows: 99px;
+  align-content: start;
   gap: 14px;
-  width: min(600px, 90vw, 100%);
-  margin-top: 58px;
+  width: 0; /* holes.js 按引擎外框和搜索框的左右边缘设置。 */
+  overflow: clip;
 }
 
 /* 磁贴：命中区域收缩到图标孔内（pointer-events 反转：容器不响应，仅图标响应）。⚠ 代价是名称区域不再参与 HTML5 拖拽排序，排序请抓图标 */
@@ -471,77 +441,16 @@ button.tile-link {
   pointer-events: auto; /* 命中区域 = 虚线框范围 */
 }
 
-/* ---------- 设置面板（下表面上的面板 + 会长大的孔洞） ---------- */
+/* ---------- 终端设置控件 ---------- */
 
-/* 点击空白处收回设置面板的透明接收层（不压暗板材，否则破坏挖孔观感）。z1（与控件同层但排在面板之前）—— 板材/光照层都是 pointer-events: none，所以点在空白板材上会落到它身上；
-   面板与齿轮排在它之后，仍可正常点击 */
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  background: transparent;
-}
+.terminal-settings button, .terminal-settings input { font: inherit; }
 
-/* 设置面板：**画在下表面**（z1，被光照层乘到、被板材遮住），只有齿轮的孔洞扩大后才露出来 —— 开合动画完全由孔洞几何驱动，面板本身不做位移。
-   ⚠ 底色必须是「下表面本身」（同一份渐变 + background-attachment: fixed 对齐视口）：换成 --panel-strong 之类浅色蒙层会在下表面是纯红时把它洗成浅红（实测
-   bug）；同时必须**不透明**，才能压住同一层里位于面板背后的磁贴与搜索框 */
-.drawer {
-  --drawer-inset: 20px;
-  position: fixed;
-  /* 与齿轮按钮（top:14 / right:16）对齐：孔洞从齿轮位置**只向外长**，边缘不会反向收进来 */
-  top: 14px;
-  right: 16px;
-  bottom: 14px;
-  z-index: 1;
-  width: min(400px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  font-size: 12px;
-  line-height: 1.4;
-  background: var(--ground-fill);
-  background-attachment: fixed;
-  border: 0;
-  border-radius: 22px; /* ⚠ 必须与 holes.js 的 PANEL_RX 一致 */
-  /* 收起时保留布局尺寸。开合时 holes.js 按设置孔裁剪面板，避免从其它孔露出。 */
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.drawer.open { pointer-events: auto; }
-
-.drawer button, .drawer input { font: inherit; }
-
-/* 标题行与齿轮同高：齿轮 38px 高、其顶边距视口 14px = 面板顶边，故标题行取 38px 居中 */
-.drawer-head {
-  display: flex;
-  flex: none;
-  height: 38px;
-  padding-inline: var(--drawer-inset);
-}
-
-.drawer-head h2 {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  margin: 0;
-  padding-right: 42px;
-  font-size: 16px;
-}
-
-.drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 6px var(--drawer-inset) 24px;
-}
-
-.set-group { padding: 14px 0 8px; }
+.set-group { min-width: 0; padding: 4px 0; }
 
 .set-group h3 {
   margin: 0 0 4px;
   font-size: inherit;
   font-weight: 600;
-  letter-spacing: 0.12em;
   color: var(--text-dim);
 }
 
@@ -549,17 +458,17 @@ button.tile-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: 8px;
+  padding: 3px 0;
 }
 
 .text-row { align-items: baseline; }
 .text-row > .set-label { flex: 0 0 6em; white-space: nowrap; }
 
-.set-row input:where([type="text"], [type="password"]) {
+.set-row input[type="text"] {
   flex: 1;
   min-width: 0;
-  padding: 0 0 5px;
+  padding: 0 0 2px;
   color: var(--text);
   background: transparent;
   border: 0;
@@ -568,7 +477,7 @@ button.tile-link {
   outline: 0;
 }
 
-.set-row input:where([type="text"], [type="password"]):focus { box-shadow: 0 1px currentColor; }
+.set-row input[type="text"]:focus { box-shadow: 0 1px currentColor; }
 
 .set-actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
 
@@ -590,8 +499,8 @@ button.tile-link {
 .color-controls { display: flex; align-items: center; gap: 8px; }
 
 input[type="color"] {
-  width: 40px;
-  height: 26px;
+  width: 32px;
+  height: 21px;
   padding: 0;
   background: none;
   border: 1px solid var(--border);
@@ -615,7 +524,7 @@ input[type="range"] {
   flex: 1;
   min-width: 0;
   width: 100%;
-  height: 24px;
+  height: 21px;
   margin: 0;
   padding: 0;
   background: none;
@@ -646,7 +555,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 }
 
 .set-hint {
-  margin: 8px 0 4px;
+  margin: 4px 0;
   line-height: 1.7;
   color: var(--text-dim);
 }
@@ -668,102 +577,6 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 }
 
 .about-link a:hover { text-decoration: underline; }
-
-/* ---------- 通用弹窗（快捷方式编辑） ---------- */
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgba(15, 23, 42, 0.4);
-  backdrop-filter: blur(3px);
-}
-
-.modal {
-  width: min(380px, 92vw);
-  padding: 20px 22px 18px;
-  background: var(--panel-strong);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-}
-
-.modal h2 {
-  margin: 0 0 16px;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-#campus-error { color: var(--text); }
-#campus-error::backdrop { background: rgba(15, 23, 42, 0.4); }
-#campus-error-text { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.field input {
-  padding: 9px 12px;
-  font-size: 14px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  outline: 0;
-}
-
-.field input:focus { border-color: var(--text-dim); }
-
-.error {
-  margin: -6px 0 12px;
-  font-size: 12px;
-  color: var(--offline);
-}
-
-.modal-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.modal-actions .spacer { flex: 1; }
-
-.btn {
-  padding: 8px 18px;
-  font-size: 13px;
-  border-radius: 8px;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: filter 0.15s;
-}
-
-.btn:hover { filter: brightness(1.08); }
-
-.btn.primary {
-  color: var(--ground-bg, #ffffff);
-  background: var(--text);
-  border-color: var(--text);
-}
-
-.btn.ghost {
-  color: var(--text);
-  background: transparent;
-  border-color: var(--border);
-}
-
-.btn.danger {
-  color: var(--offline);
-  background: transparent;
-  border-color: color-mix(in srgb, var(--offline) 45%, transparent);
-}
 
 /* ---------- Toast ---------- */
 
@@ -791,7 +604,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: var(--ground-fill);
+  background: var(--ground-bg, #eff3f9);
 }
 
 /* 固定的混合层和可平移的光斑分开，光源移位时复用已绘制的渐变。 */
@@ -843,9 +656,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 /* ⚠ = 控件边界：控件自身描边与底色隐去，切口由板材蒙版给出。
    这里不再保留任何 box-shadow / 描边（旧版残留的「固定阴影」就是这么来的）：控件的明暗完全来自**上层**的 #ground-lit / #ground-shadow —— 控件位于这两层之下，所以遮挡阴影与半影会逐像素穿过图标与文字 */
-.search-box,
-.net-panel,
-.settings-btn {
+.search-box {
   border: 0;
   background: transparent;
   backdrop-filter: none;
@@ -861,12 +672,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   pointer-events: none;
 }
 
-.tile-hover-frame {
+.outline-frame {
   position: absolute;
+  overflow: visible; /* 保留贴近 SVG 视口边缘的抗锯齿覆盖。 */
   fill: none;
   stroke: var(--highlight-1);
   pointer-events: none;
 }
+
+#control-insets {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.inner-frame { stroke: var(--highlight-2); }
 
 @property --tile-stroke-start {
   syntax: "<number>";
@@ -880,64 +701,95 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   initial-value: 0;
 }
 
-.tile-hover-frame path {
+.hover-frame path {
   stroke-dasharray: max(0, calc(var(--tile-stroke-end) - var(--tile-stroke-start))) 2;
   stroke-dashoffset: calc(-1px * var(--tile-stroke-start));
 }
 
 /* 完成后用连续描边消除路径首尾的接缝。 */
-.tile-hover-frame.drawn path { stroke-dasharray: none; }
+.hover-frame.drawn path { stroke-dasharray: none; }
 
-/* 磁贴名称（绘制在上层板材之上）：本身就是**编辑入口** —— 悬停时文字变深 + 下划线，右侧滑出铅笔符号；点击调 EHP.shortcuts.edit(id)（⚠ 传 id
-   而不是对象/元素，磁贴重渲染后旧引用一律失效） */
+/* 磁贴名称是编辑入口。下划线和箭头绝对定位，名称在动画中保持原位。 */
 .tile-decor-title {
+  --title-hover-delay: 150ms;
+  --title-draw-duration: 150ms;
+  --title-stroke-width: 1px;
   position: absolute;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
   font-size: 12px;
   line-height: 1.4;
   color: var(--sheet-text-dim);
-  overflow: hidden;
-  transition: color 0.15s;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
   pointer-events: none; /* 悬停时（.hover）才接管点击，避免挡住下层磁贴 */
 }
 
-.tile-decor-name {
+.tile-decor-label {
+  position: relative;
   min-width: 0;
+  max-width: 100%;
+}
+
+.tile-decor-name {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 编辑符号：常驻 DOM 但宽度为 0，悬停时滑出（不改变名称的居中基线） */
-.tile-decor-edit {
-  display: flex;
-  align-items: center;
-  flex: none;
-  max-width: 0;
-  margin-left: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: max-width 0.18s ease, margin-left 0.18s ease, opacity 0.18s ease;
+.tile-decor-label::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--title-stroke-width);
+  background: var(--highlight-1);
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left;
 }
 
-.tile-decor-edit svg { width: 11px; height: 11px; }
+.tile-decor-arrow {
+  position: absolute;
+  left: 100%;
+  bottom: calc(var(--title-stroke-width) / 2);
+  width: 1.1em;
+  height: 1.1em;
+  overflow: visible;
+  fill: none;
+  stroke: var(--highlight-1);
+  stroke-width: var(--title-stroke-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.tile-decor-arrow path {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.01;
+}
 
 .tile-decor-title.hover {
-  color: var(--sheet-text);
   cursor: pointer;
   pointer-events: auto;
 }
 
-.tile-decor-title.hover .tile-decor-name { text-decoration: underline; }
+.tile-decor-title.hover .tile-decor-label::after {
+  animation: tile-title-underline var(--title-draw-duration) linear var(--title-hover-delay) both;
+}
 
-.tile-decor-title.hover .tile-decor-edit {
-  max-width: 15px;
-  margin-left: 4px;
-  opacity: 1;
+.tile-decor-title.hover .tile-decor-arrow path {
+  animation: tile-title-arrow var(--title-draw-duration) linear
+    calc(var(--title-hover-delay) + var(--title-draw-duration)) both;
+}
+
+@keyframes tile-title-underline { to { transform: scaleX(1); } }
+@keyframes tile-title-arrow { to { stroke-dashoffset: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-decor-title { --title-draw-duration: 0ms; }
 }
 
 /* 新建磁贴装饰：虚线框完全在上层，下层按钮仅接收点击 */
@@ -954,12 +806,3 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 }
 
 .tile-add-decor.hover { color: var(--sheet-text); }
-
-/* ---------- 响应式 ---------- */
-
-@media (max-width: 480px) {
-  .main { justify-content: flex-start; padding-top: 90px; }
-  .shortcuts { margin-top: 44px; }
-  .net-panel { left: 10px; bottom: 10px; }
-  .drawer { top: 10px; right: 10px; bottom: 10px; width: calc(100vw - 20px); }
-}
