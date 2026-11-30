@@ -118,6 +118,7 @@
     btn.type = 'button';
     btn.className = 'tile-link';
     btn.title = '添加快捷方式';
+    btn.setAttribute('aria-label', btn.title);
     const plus = document.createElement('span');
     plus.className = 'tile-plus';
     plus.textContent = '+';
@@ -127,7 +128,6 @@
     btn.appendChild(slot);
     btn.addEventListener('click', function () { openEditor(null); });
     el.appendChild(btn);
-    /* 悬停态同样由 holes.js 命中测试驱动（虚线框在上层，需与下层占位对齐） */
     return el;
   }
 

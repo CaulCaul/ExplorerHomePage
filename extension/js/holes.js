@@ -28,6 +28,7 @@
   const NS = 'http://www.w3.org/2000/svg';
 
   const SEARCH_RX = 14;
+  const SHORTCUTS_RX = 14;
   const TILE_RX = 12;
 
   /* 光照：世界单位 → 屏幕像素的换算（光源高度 10 → 700px 的视觉尺度） */
@@ -35,14 +36,9 @@
 
   /* 由设置推导的几何量：gapK = 层间距/光源高度（透光区放大与偏移比例）
      patchDilation = 半影带宽度(px) = 光源半径 × gapK（面积光源的软阴影宽度） */
-  let gapK = 0.1;
-  let patchDilation = 35;
-
-  /* 光照设置（settings.js 通过 applyLightSettings 推入） */
-  let lightCfg = {
-    color: '#6366f1', diameter: 700, intensity: 0.5,
-    height: 10, gap: 1, ambient: 30
-  };
+  let lightCfg = EHP.storage.DEFAULT_SETTINGS.light;
+  let gapK = lightCfg.gap / lightCfg.height;
+  let patchDilation = (lightCfg.diameter / 2) * gapK;
 
   /* 引擎选择器：下表面两个图标 + 上表面一个可移动的孔洞（滑动切换） */
   const ENGINE_RX = 12;
@@ -106,7 +102,7 @@
   filter.setAttribute('color-interpolation-filters', 'sRGB');
   const blur = document.createElementNS(NS, 'feGaussianBlur');
   blur.setAttribute('id', 'penumbra-blur');
-  blur.setAttribute('stdDeviation', '8');
+  blur.setAttribute('stdDeviation', String(patchDilation / 2));
   filter.appendChild(blur);
   defs.appendChild(filter);
 
@@ -170,6 +166,31 @@
   svg.appendChild(defs);
   document.body.appendChild(svg);
 
+  const dnaArtwork = EHP.dna.create(defs, setMaskBounds);
+
+  function illustrationAperture(parent, fill) {
+    const shape = document.createElementNS(NS, 'use');
+    shape.setAttribute('href', '#dna-aperture');
+    shape.setAttribute('fill', fill);
+    shape.setAttribute('stroke', fill);
+    shape.setAttribute('stroke-linejoin', 'round');
+    shape.setAttribute('hidden', '');
+    parent.appendChild(shape);
+    return shape;
+  }
+
+  const illustrationSpec = {
+    sheetShape: illustrationAperture(sheetHoles, '#000'),
+    patchShape: illustrationAperture(patches, 'currentColor'),
+    base: null,
+    maskOpening: null,
+    maskPadding: 0
+  };
+
+  function illustrationTransform(x, y, scale = 1) {
+    return `translate(${x} ${y}) scale(${scale})`;
+  }
+
   /* ---------- 孔（控件 / 磁贴图标） ---------- */
 
   function newHole() {
@@ -187,7 +208,7 @@
       spec.base = null;
       return;
     }
-    const cr = Math.min(rx, r.height / 2);
+    const cr = Math.min(rx, r.width / 2, r.height / 2);
     spec.base = { x: r.left, y: r.top, w: r.width, h: r.height, rx: cr };
     setRect(spec.sheetRect, r.left, r.top, r.width, r.height, cr);
   }
@@ -196,8 +217,10 @@
      再按半影带 patchDilation 膨胀（面积光源的软阴影） */
   function shapePatch(spec) {
     const b = spec.base;
+    const isIllustration = spec === illustrationSpec;
     if (!b) {
-      hideRect(spec.patchRect);
+      if (isIllustration) spec.patchShape.setAttribute('hidden', '');
+      else hideRect(spec.patchRect);
       return;
     }
     const s = 1 + gapK;
@@ -210,12 +233,32 @@
       ox = vx * scale;
       oy = vy * scale;
     }
+    if (isIllustration) {
+      /* 异形孔沿用圆角孔的放大、偏移和半影，膨胀量加在轮廓蒙版上。 */
+      const x = shadow.padX + b.originX + ox + (b.originX - b.x - b.w / 2) * gapK;
+      const y = shadow.padY + b.originY + oy + (b.originY - b.y - b.h / 2) * gapK;
+      const openingExpansion = b.clearance * s + patchDilation;
+      const padding = openingExpansion / s + 1;
+      if (b.opening !== spec.maskOpening || padding !== spec.maskPadding) {
+        const r = b.opening;
+        setMaskBounds(dnaArtwork.occlusion, r.x - padding, r.y - padding,
+          r.width + padding * 2, r.height + padding * 2);
+        spec.maskOpening = r;
+        spec.maskPadding = padding;
+      }
+      spec.patchShape.setAttribute('transform', illustrationTransform(x, y, s));
+      spec.patchShape.setAttribute('stroke-width', 2 * openingExpansion);
+      /* 接口圆角已按实际孔缘成形，投影时只需追加半影外扩。 */
+      spec.patchShape.style.setProperty('--dna-join-stroke', 2 * patchDilation + 'px');
+      spec.patchShape.removeAttribute('hidden');
+      return;
+    }
     const w = b.w * s + patchDilation * 2;
     const h = b.h * s + patchDilation * 2;
     setRect(spec.patchRect,
       shadow.padX + b.x + ox - (w - b.w) / 2,
       shadow.padY + b.y + oy - (h - b.h) / 2,
-      w, h, Math.min(b.rx * s + patchDilation, h / 2));
+      w, h, b.rx * s + patchDilation);
   }
 
   const searchSpec = newHole();
@@ -237,10 +280,17 @@
   shortcutsFrame.el.id = 'shortcuts-frame';
   const searchInnerFrame = createFrame('inner-frame search-inner-frame', controlInsets);
   const terminalInnerFrame = createFrame('inner-frame terminal-inner-frame', controlInsets);
+  const addFrame = createFrame('tile-add-decor', decor);
+  addFrame.el.setAttribute('hidden', '');
+  addFrame.path.setAttribute('stroke-dasharray', '3 3');
+  const addPlus = document.createElementNS(NS, 'path');
+  addPlus.setAttribute('d', 'M -5 0 H 5 M 0 -5 V 5');
+  addPlus.setAttribute('stroke-width', FRAME_STROKE);
+  addFrame.el.appendChild(addPlus);
   const REVEAL_STROKE = [{ '--tile-stroke-end': '0' }, { '--tile-stroke-end': '1' }];
   const ERASE_STROKE = [{ '--tile-stroke-start': '0' }, { '--tile-stroke-start': '1' }];
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let tileFrameGap = 0;
+  let standardGap = 0;
   let frameHoverTarget = null;
   let frameHoverTimer = null;
 
@@ -255,7 +305,10 @@
     return { el, path };
   }
 
-  function positionFrame({ el, path }, { x, y, w, h, rx }, openBottom = false) {
+  function positionFrame({ el, path }, bounds, openBottom = false, opening) {
+    el.toggleAttribute('hidden', !bounds);
+    if (!bounds) return;
+    const { x, y, w, h, rx } = bounds;
     const half = FRAME_STROKE / 2;
     const right = w - half;
     const bottom = h - half;
@@ -263,38 +316,44 @@
     const tangent = half + radius;
     const corner = tangent - radius * Math.SQRT1_2;
     const arc = `A ${radius} ${radius} 0 0`;
-    /* 闭合路径从左上圆角的中点逆时针描画。开放路径仅连接顶部和两侧。 */
-    path.setAttribute('d', openBottom
-      ? `M ${half} ${h} V ${tangent} ${arc} 1 ${tangent} ${half}
-        H ${right - radius} ${arc} 1 ${right} ${tangent} V ${h}`
-      : `M ${corner} ${corner} ${arc} 0 ${half} ${tangent}
-        V ${bottom - radius} ${arc} 0 ${tangent} ${bottom}
-        H ${right - radius} ${arc} 0 ${right} ${bottom - radius}
-        V ${tangent} ${arc} 0 ${right - radius} ${half}
-        H ${tangent} ${arc} 0 ${corner} ${corner} Z`);
+    const leftEnd = opening && Math.min(...opening) - x;
+    const rightEnd = opening && Math.max(...opening) - x;
+    /* 缺口端点的半圆接住纸带的斜向平头，使转角处的描边连续。 */
+    path.style.strokeLinecap = opening ? 'round' : '';
+    if (openBottom) {
+      const topBreak = opening ? `H ${leftEnd} M ${rightEnd} ${half}` : '';
+      path.setAttribute('d', `M ${half} ${h} V ${tangent} ${arc} 1 ${tangent} ${half}
+        ${topBreak} H ${right - radius} ${arc} 1 ${right} ${tangent} V ${h}`);
+    } else {
+      const leftSide = `${arc} 0 ${half} ${tangent} V ${bottom - radius} ${arc} 0 ${tangent} ${bottom}`;
+      const rightSideAndTop = `H ${right - radius} ${arc} 0 ${right} ${bottom - radius}
+        V ${tangent} ${arc} 0 ${right - radius} ${half} H ${tangent} ${arc} 0 ${corner} ${corner}`;
+      /* 终端从缺口右端绕回左端。完整边框仍从左上圆角中点逆时针绘制。 */
+      path.setAttribute('d', opening
+        ? `M ${rightEnd} ${bottom} ${rightSideAndTop} ${leftSide} H ${leftEnd}`
+        : `M ${corner} ${corner} ${leftSide} ${rightSideAndTop} Z`);
+    }
     el.style.left = x + 'px';
     el.style.top = y + 'px';
     el.style.width = w + 'px';
     el.style.height = h + 'px';
   }
 
-  function positionInnerFrame(frame, hole) {
-    const gap = tileFrameGap;
-    const fits = hole && Math.min(hole.w, hole.h) - 2 * gap >= FRAME_STROKE;
-    frame.el.toggleAttribute('hidden', !fits);
-    if (!fits) return;
-    positionFrame(frame, {
+  function innerFrameBounds(hole) {
+    const gap = standardGap;
+    if (!hole || Math.min(hole.w, hole.h) - 2 * gap < FRAME_STROKE) return null;
+    return {
       x: hole.x + gap,
       y: hole.y + gap,
       w: hole.w - 2 * gap,
       h: hole.h - 2 * gap,
       rx: hole.rx - gap
-    });
+    };
   }
 
   function positionHoverFrame(target) {
     const { x, y, w, h, rx } = target.hole.base;
-    const outset = tileFrameGap + FRAME_STROKE;
+    const outset = standardGap + FRAME_STROKE;
     const left = x - outset;
     const top = y - outset;
     const width = w + outset * 2;
@@ -457,11 +516,6 @@
     shortcutGrid.style.left = left + 'px';
     shortcutGrid.style.width = Math.max(0, right - left) + 'px';
     const bounds = shortcutGrid.getBoundingClientRect();
-    const fitsFrame = bounds.width >= FRAME_STROKE && bounds.height >= FRAME_STROKE;
-    shortcutsFrame.el.toggleAttribute('hidden', !fitsFrame);
-    if (fitsFrame) {
-      positionFrame(shortcutsFrame, { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height, rx: 14 }, true);
-    }
     const style = getComputedStyle(shortcutGrid);
     const minWidth = parseFloat(style.getPropertyValue('--shortcut-column-min'));
     const columnGap = parseFloat(style.columnGap);
@@ -492,7 +546,7 @@
     const slotEl = t.tileEl.querySelector('.tile-title');
     if (iconEl) {
       setHole(t.hole, iconEl.getBoundingClientRect(), TILE_RX);
-      positionInnerFrame(t.innerFrame, t.hole.base);
+      positionFrame(t.innerFrame, innerFrameBounds(t.hole.base));
       if (t.frame) {
         if (t.hole.base) positionHoverFrame(t);
         else removeHoverFrame(t);
@@ -521,38 +575,11 @@
 
   /* ---------- 新建磁贴：虚线框完全在上层，下层按钮仅作点击占位 ---------- */
 
-  let addDecor = null;
-  let addHit = null;
-
   function positionAddTile() {
-    const addTileEl = shortcutGrid.querySelector('.tile-add');
-    if (!addTileEl || addTileEl.hidden) {
-      if (addDecor) addDecor.style.display = 'none';
-      addHit = null;
-      return;
-    }
-    if (!addDecor) {
-      addDecor = document.createElement('div');
-      addDecor.className = 'tile-add-decor';
-      const plus = document.createElement('span');
-      plus.textContent = '+';
-      addDecor.appendChild(plus);
-      decor.appendChild(addDecor);
-    }
-    addDecor.style.display = '';
-    const iconEl = addTileEl.querySelector('.tile-plus');
-    const r = (iconEl || addTileEl).getBoundingClientRect();
-    const PAD = 2;
-    const x = Math.round(r.left - PAD);
-    const y = Math.round(r.top - PAD);
-    const w = Math.round(r.width + PAD * 2);
-    const h = Math.round(r.height + PAD * 2);
-    addDecor.style.left = x + 'px';
-    addDecor.style.top = y + 'px';
-    addDecor.style.width = w + 'px';
-    addDecor.style.height = h + 'px';
-    addDecor.style.borderRadius = Math.min(13, h / 2) + 'px';
-    addHit = { left: x, top: y, right: x + w, bottom: y + h };
+    const plus = shortcutGrid.querySelector('.tile-add:not([hidden]) .tile-plus');
+    const r = plus?.getBoundingClientRect();
+    positionFrame(addFrame, r && { x: r.left, y: r.top, w: r.width, h: r.height, rx: TILE_RX });
+    if (r) addPlus.setAttribute('transform', `translate(${r.width / 2} ${r.height / 2})`);
   }
 
   /* ---------- 鼠标：光源位置、透光区、命中测试 ---------- */
@@ -562,11 +589,11 @@
   const mouse = { x: -1e5, y: -1e5, seen: false, away: false, dragging: false };
   let mouseRaf = null;
   let titleHoverId = null;
-  let addHover = false;
 
   function eachHole(cb) {
     cb(searchSpec);
     cb(terminalSpec);
+    cb(illustrationSpec);
     Object.keys(tiles).forEach(function (id) { cb(tiles[id].hole); });
     cb(engineSpec);
   }
@@ -657,11 +684,6 @@
     });
     setFrameHover(frameTarget);
     setTitleHover(hit);
-    const a = inRect(addHit, mouse.x, mouse.y);
-    if (a !== addHover) {
-      addHover = a;
-      setAddHover(a);
-    }
   }
 
   function updateMouseDriven() {
@@ -689,10 +711,6 @@
   function resetHover() {
     setFrameHover(null);
     setTitleHover(null);
-    if (addHover) {
-      addHover = false;
-      setAddHover(false);
-    }
   }
 
   /* 指针离开窗口 / 窗口失焦：**停在离开前的状态**（受光点与所有透光区都不动）。
@@ -730,10 +748,6 @@
   function setTileHover(id, on) {
     const t = tiles[id];
     if (t) t.title.classList.toggle('hover', on);
-  }
-
-  function setAddHover(on) {
-    if (addDecor) addDecor.classList.toggle('hover', on);
   }
 
   /* ---------- 引擎选择器：可滑动的孔洞 + 上表面外扩边框 ---------- */
@@ -790,7 +804,7 @@
       y: active.top,
       w: active.width,
       h: active.height,
-      rx: Math.min(ENGINE_RX, active.height / 2)
+      rx: Math.min(ENGINE_RX, active.width / 2, active.height / 2)
     };
     /* 已经滑到位（或首次落位、或布局微调）→ 直接写几何，不播放滑动 */
     const moved = engineShown && (Math.abs(next.x - engineShown.x) > 0.5 ||
@@ -817,12 +831,12 @@
     const F = Math.max(0, (search.height - btnH) / 2);
     const frameLeft = btnLeft - F;
     const frameTop = btnTop - F;
-    /* 外框与动画同为 1px SVG 描边。留白从描边内沿量到孔顶边。 */
-    tileFrameGap = Math.max(0, F - FRAME_STROKE);
+    /* 标准间距等于搜索框内描边的外沿到孔缘的距离。 */
+    standardGap = Math.max(0, F - FRAME_STROKE);
     positionFrame(engineFrame, { x: frameLeft, y: frameTop, w: btnW + F * 2, h: btnH + F * 2, rx: 14 });
     const bounds = fitShortcuts(frameLeft, search.right);
     const gap = Math.max(0, search.left - (btnLeft + btnW + F));
-    positionInnerFrame(searchInnerFrame, searchSpec.base);
+    positionFrame(searchInnerFrame, innerFrameBounds(searchSpec.base));
     layoutTerminal(search, bounds, a, b, gap);
   }
 
@@ -839,7 +853,13 @@
     terminal.style.height = height + 'px';
     terminal.style.paddingBlock = padding + 'px';
     setHole(terminalSpec, terminal.getBoundingClientRect(), TERMINAL_RX);
-    positionInnerFrame(terminalInnerFrame, terminalSpec.base);
+    const terminalBounds = innerFrameBounds(terminalSpec.base);
+    const shortcutsBounds = shortcuts.width >= FRAME_STROKE && shortcuts.height >= FRAME_STROKE
+      ? { x: shortcuts.left, y: shortcuts.top, w: shortcuts.width, h: shortcuts.height, rx: SHORTCUTS_RX }
+      : null;
+    const joins = layoutIllustration(shortcuts, Boolean(terminalBounds && shortcutsBounds));
+    positionFrame(terminalInnerFrame, terminalBounds, false, joins?.terminal);
+    positionFrame(shortcutsFrame, shortcutsBounds, true, joins?.shortcuts);
     if (!terminalSpec.base) {
       EHP.search.layoutSuggestions(0);
       return;
@@ -852,6 +872,40 @@
     foreignLatency.style.left = (google.left + google.width / 2 - left) + 'px';
     const available = terminalSpec.base.y + terminalSpec.base.h - terminalHeader.getBoundingClientRect().bottom - padding;
     EHP.search.layoutSuggestions(Math.max(0, Math.floor(available / rowHeight)));
+  }
+
+  function layoutIllustration(shortcuts, hasFrames) {
+    const hole = terminalSpec.base;
+    const terminalBottom = hole ? hole.y + hole.h : shortcuts.top;
+    const height = shortcuts.top - terminalBottom;
+    const { lower, upper, back, front } = dnaArtwork;
+    /* 预留圆角宽度，让两处连接都在框的水平边上。 */
+    const geometry = hasFrames && dnaArtwork.layout(shortcuts.width - 2 * Math.max(hole.rx, SHORTCUTS_RX),
+      height, standardGap, FRAME_STROKE);
+    [lower, upper, illustrationSpec.sheetShape].forEach(function (el) {
+      el.toggleAttribute('hidden', !geometry);
+    });
+    if (!geometry) {
+      illustrationSpec.base = null;
+      return;
+    }
+
+    const { opening, clearance } = geometry;
+    const x = shortcuts.left + shortcuts.width / 2;
+    const y = terminalBottom + height / 2;
+    const transform = illustrationTransform(x, y);
+    front.setAttribute('transform', transform);
+    back.setAttribute('transform', transform);
+    illustrationSpec.sheetShape.setAttribute('transform', transform);
+    illustrationSpec.sheetShape.setAttribute('stroke-width', 2 * clearance);
+    illustrationSpec.base = {
+      x: x + opening.x, y: y + opening.y, w: opening.width, h: opening.height,
+      originX: x, originY: y, opening, clearance
+    };
+    return {
+      terminal: geometry.terminalJoin.map(dx => x + dx),
+      shortcuts: geometry.shortcutsJoin.map(dx => x + dx)
+    };
   }
 
   /* ---------- 布局更新 ---------- */
@@ -1032,7 +1086,6 @@
     engineJump: engineJump,
     syncTiles: syncTiles,
     setTileHover: setTileHover,
-    setAddHover: setAddHover,
     applyLightSettings: applyLightSettings
   };
 })();

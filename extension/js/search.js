@@ -26,7 +26,7 @@
   const editor = document.getElementById('shortcut-editor');
   const switchEl = document.getElementById('engine-switch');
 
-  let engine = 'bing';
+  let engine = EHP.storage.DEFAULT_ENGINE;
   let rowLimit = 0;
   let items = [];        // 历史项另外保留原始记录和存储位置
   let shownQuery = '';   // 当前列表对应的查询，方向键补全时保留原查询
@@ -37,7 +37,7 @@
   let quietFocus = false;
 
   async function init() {
-    engine = await EHP.storage.get(EHP.storage.KEY.engine, 'bing');
+    engine = await EHP.storage.get(EHP.storage.KEY.engine, EHP.storage.DEFAULT_ENGINE);
     renderSwitch();
     input.setAttribute('aria-controls', listEl.id);
     /* 首次按存储里的引擎"直接落位"：不要先按 HTML 默认引擎挖孔再滑过来 */

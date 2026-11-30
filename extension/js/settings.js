@@ -88,16 +88,16 @@
     EHP.holes.applyLightSettings(settings.light);
   }
 
-  /* 关于区的版本号：从 manifest 读，**不要**在 HTML 里写死——v2.0.0 发版时就漏改过一次
-     （页面里还写着 v1.3.0）。HTML 里 `#about-version` 的文本只是兜底，
-     用于非扩展环境（直接用浏览器打开 newtab.html）时仍能显示一个版本号。 */
-  function applyVersion() {
+  /* 版本取自当前扩展目录。更新解压后的文件时，浏览器可能仍保留此前加载的清单。 */
+  async function applyVersion() {
     const el = document.getElementById('about-version');
-    if (!el || !window.chrome || !chrome.runtime || !chrome.runtime.getManifest) return;
+    if (!el) return;
     try {
-      const v = chrome.runtime.getManifest().version;
-      if (v) el.textContent = 'v' + v;
-    } catch (e) { /* 忽略：保留 HTML 里的兜底文本 */ }
+      const response = await fetch('manifest.json', { cache: 'no-store' });
+      if (!response.ok) return;
+      const { version } = await response.json();
+      if (typeof version === 'string' && version) el.textContent = 'v' + version;
+    } catch { /* 本地清单无法读取时留空。 */ }
   }
 
   function applyAll() {

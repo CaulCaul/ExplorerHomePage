@@ -26,12 +26,14 @@
    不要写死 rgba(255, 255, 255, …) 这类只对深色成立的"光"。 */
 :root {
   --search-text-size: 13px;
+  --sheet-bg: #ffffff;
+  --ground-bg: #f5f5f5;
   --text: #5b697e;
   --text-dim: var(--text);
   --sheet-text: var(--text);
   --sheet-text-dim: var(--sheet-text);
-  --highlight-1: #d485ff;
-  --highlight-2: #f8b568;
+  --highlight-1: #ff0000;
+  --highlight-2: #0084ff;
   --range-track: #a3a3a3;
   --good: #16a34a;
   --fair: #d97706;
@@ -384,19 +386,22 @@ button, input, select, textarea { font-family: inherit; }
   color: var(--text);
 }
 
-.tile-icon {
-  position: relative;
+.tile-icon, .tile-plus {
   display: grid;
   place-items: center;
   width: 48px;
   height: 48px;
   border-radius: 12px;
+  pointer-events: auto;
+}
+
+.tile-icon {
+  position: relative;
   background: transparent; /* 与下表面一致，保证孔内视觉一致 */
   color: var(--highlight-1);
   font-size: 20px;
   font-weight: 600;
   user-select: none;
-  pointer-events: auto; /* 唯一命中区域 = 图标孔 */
 }
 
 .tile-icon img {
@@ -430,15 +435,7 @@ button.tile-link {
 
 /* 加号占位：不可见的命中区域（对齐上层虚线框），虚线框与加号均绘制在上层装饰层 */
 .tile-plus {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  font-size: 22px;
-  font-weight: 300;
   color: transparent;
-  pointer-events: auto; /* 命中区域 = 虚线框范围 */
 }
 
 /* ---------- 终端设置控件 ---------- */
@@ -604,7 +601,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: var(--ground-bg, #eff3f9);
+  background: var(--ground-bg);
 }
 
 /* 固定的混合层和可平移的光斑分开，光源移位时复用已绘制的渐变。 */
@@ -670,6 +667,25 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   inset: 0;
   z-index: 4;
   pointer-events: none;
+}
+
+.dna-illustration {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#dna-lower { z-index: 1; color: var(--highlight-2); }
+#dna-upper { color: var(--highlight-1); }
+
+.dna-illustration path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 
 .outline-frame {
@@ -791,18 +807,3 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 @media (prefers-reduced-motion: reduce) {
   .tile-decor-title { --title-draw-duration: 0ms; }
 }
-
-/* 新建磁贴装饰：虚线框完全在上层，下层按钮仅接收点击 */
-.tile-add-decor {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  border: 1.5px dashed currentColor;
-  border-radius: 13px;
-  color: var(--sheet-text-dim);
-  font-size: 22px;
-  font-weight: 300;
-  transition: color 0.15s;
-}
-
-.tile-add-decor.hover { color: var(--sheet-text); }

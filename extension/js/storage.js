@@ -17,25 +17,26 @@
 
   const HISTORY_CAP = 1000;   // 最多保留 1000 条搜索历史
   const ICON_CACHE_CAP = 150; // 图标缓存最多 150 条
+  const DEFAULT_ENGINE = 'google';
 
   const DEFAULT_SETTINGS = {
-    wordmark: 'EXPLORER HOME', // 签名文字，空字符串则隐藏
-    placeholder: 'What shall we explore?', // 搜索框提示语，空字符串恢复默认
-    sheetColor: '#eef2f8',     // 上表面（粗布）颜色
-    groundBg: '#eff3f9',       // 下表面背景色（透过孔洞看到的那一层）
+    wordmark: '你好 :)',       // 签名文字，空字符串则隐藏
+    placeholder: '随心输入 _', // 搜索框提示语，空字符串恢复默认
+    sheetColor: '#ffffff',     // 上表面颜色
+    groundBg: '#f5f5f5',       // 下表面背景色（透过孔洞看到的那一层）
     textColor: '#5b697e',
-    highlightColor1: '#d485ff',
-    highlightColor2: '#f8b568',
+    highlightColor1: '#ff0000',
+    highlightColor2: '#0084ff',
     /* 光照：物理假设 = 一块平行于屏幕的均匀发光圆盘 + 微弱全局环境光
        color     光色（当作光谱逐通道相乘：越暗光越弱，纯黑 = 无直射光）
        diameter  圆盘直径(px, 200–1200)：决定受光剖面尺度与半影宽度
        intensity 光源强度(0.1–1)：直射光最多能补多少亮度
-       height    光源到上表面的距离（世界单位，1–50，默认 10）
-       gap       上下表面之间的距离（世界单位，0.1–5，默认 1）
+       height    光源到上表面的距离（世界单位，1–50）
+       gap       上下表面之间的距离（世界单位，0.1–5）
        ambient   全局环境光(0–60%)：唯一决定亮度下限（看不到光源处 = 环境光） */
     light: {
-      color: '#6366f1', diameter: 700, intensity: 0.5,
-      height: 10, gap: 1, ambient: 30
+      color: '#ffffff', diameter: 320, intensity: 1,
+      height: 20, gap: 0.3, ambient: 25
     }
   };
 
@@ -114,7 +115,7 @@
       ]);
       const patch = {};
       if (all[KEY.shortcuts] === undefined) patch[KEY.shortcuts] = DEFAULT_SHORTCUTS;
-      if (all[KEY.engine] === undefined) patch[KEY.engine] = 'bing';
+      if (all[KEY.engine] === undefined) patch[KEY.engine] = DEFAULT_ENGINE;
       if (all[KEY.history] === undefined) patch[KEY.history] = [];
       if (all[KEY.iconCache] === undefined) patch[KEY.iconCache] = {};
       if (all[KEY.settings] === undefined) patch[KEY.settings] = DEFAULT_SETTINGS;
@@ -164,7 +165,7 @@
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
-      engine: all[KEY.engine] || 'bing',
+      engine: all[KEY.engine] || DEFAULT_ENGINE,
       shortcuts: all[KEY.shortcuts] || [],
       searchHistory: all[KEY.history] || [],
       settings: sanitizeSettings(all[KEY.settings])
@@ -219,6 +220,7 @@
     KEY: KEY,
     HISTORY_CAP: HISTORY_CAP,
     ICON_CACHE_CAP: ICON_CACHE_CAP,
+    DEFAULT_ENGINE: DEFAULT_ENGINE,
     DEFAULT_SHORTCUTS: DEFAULT_SHORTCUTS,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     sanitizeSettings: sanitizeSettings,

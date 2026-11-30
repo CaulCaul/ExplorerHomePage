@@ -12,6 +12,7 @@
        multiply 混合不能以画布（body 背景）为混合底，否则孔内无法被"反射率 × 光照"正确压暗 -->
   <div id="ground-base"></div>
   <div id="control-insets" aria-hidden="true"></div>
+  <svg id="dna-lower" class="dna-illustration" aria-hidden="true" hidden></svg>
   <!-- 下表面光照：逐通道乘到下面的所有内容上（包含控件），实现 反射率 × 光照 -->
   <div id="ground-lit" class="light-layer"><div id="ground-light-field" class="light-field"></div></div>
   <!-- 下表面遮挡阴影：板材孔洞挡住直射光的区域，按几何投影（随光源移动、边缘柔化） -->
@@ -22,6 +23,7 @@
   <div id="wall-layer"></div>
   <!-- 上层装饰，与板材共用孔洞位置。 -->
   <div id="tile-decor">
+    <svg id="dna-upper" class="dna-illustration" aria-hidden="true" hidden></svg>
     <div id="sheet-outlines" aria-hidden="true">
       <!-- 描边沿同一视口下彩色图标的外边界，省略色块接缝。 -->
       <svg class="engine-outline" data-engine="bing" viewBox="0 0 256 388" width="0" height="0">
@@ -60,7 +62,7 @@
            上表面只有一个可滑动的孔洞（由 holes.js 依 data-active 挖出、滑动、并与搜索框同高）。
            上表面轮廓用同一孔洞裁剪。此处只负责排布下表面的两个图标 -->
       <div class="engine-row" id="engine-row">
-        <div class="engine-switch" id="engine-switch" data-active="bing" title="切换搜索引擎">
+        <div class="engine-switch" id="engine-switch" data-active="google" title="切换搜索引擎">
           <button type="button" data-engine="bing" aria-label="用必应搜索">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 388" width="20" height="20" aria-hidden="true">
                 <defs>
@@ -95,7 +97,7 @@
       <div class="search-wrap" id="search-wrap">
         <div class="search-box">
           <input id="search-input" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="What shall we explore?" title="↑↓ 选择候选，回车搜索" />
+                 placeholder="随心输入 _" title="↑↓ 选择候选，回车搜索" />
           <button id="search-btn" type="button" title="搜索">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
                  stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -110,7 +112,7 @@
       <div class="terminal-header" id="terminal-header">
         <button type="button" class="terminal-latency" id="terminal-domestic" title="国内延迟">检测中…</button>
         <button type="button" class="terminal-latency" id="terminal-foreign" title="国外延迟">检测中…</button>
-        <span class="wordmark" id="wordmark">EXPLORER HOME</span>
+        <span class="wordmark" id="wordmark">你好 :)</span>
         <span id="terminal-arrow" aria-hidden="true">↓</span>
         <span id="terminal-edit-title" lang="en">Edit shortcut</span>
         <span id="terminal-settings-title">设置</span>
@@ -162,11 +164,11 @@
             </div>
             <label class="set-row text-row" for="wordmark-input">
               <span class="set-label">签名文字</span>
-              <input id="wordmark-input" type="text" maxlength="30" placeholder="例如：EXPLORER HOME" />
+              <input id="wordmark-input" type="text" maxlength="30" placeholder="留空可隐藏签名" />
             </label>
             <label class="set-row text-row" for="placeholder-input">
               <span class="set-label">搜索框提示语</span>
-              <input id="placeholder-input" type="text" maxlength="60" placeholder="What shall we explore?" />
+              <input id="placeholder-input" type="text" maxlength="60" placeholder="随心输入 _" />
             </label>
           </section>
           <section class="set-group">
@@ -178,27 +180,27 @@
             <div class="set-row range-row">
               <label class="set-label" for="light-diameter">光源直径</label>
               <input type="range" id="light-diameter" min="200" max="1200" step="20" />
-              <span class="range-val" id="light-diameter-val">700px</span>
+              <span class="range-val" id="light-diameter-val"></span>
             </div>
             <div class="set-row range-row">
               <label class="set-label" for="light-intensity">光源强度</label>
               <input type="range" id="light-intensity" min="10" max="100" step="5" />
-              <span class="range-val" id="light-intensity-val">50%</span>
+              <span class="range-val" id="light-intensity-val"></span>
             </div>
             <div class="set-row range-row">
               <label class="set-label" for="light-height">光源高度</label>
               <input type="range" id="light-height" min="1" max="50" step="1" />
-              <span class="range-val" id="light-height-val">10</span>
+              <span class="range-val" id="light-height-val"></span>
             </div>
             <div class="set-row range-row">
               <label class="set-label" for="light-gap">层间距</label>
               <input type="range" id="light-gap" min="0.1" max="5" step="0.1" />
-              <span class="range-val" id="light-gap-val">1</span>
+              <span class="range-val" id="light-gap-val"></span>
             </div>
             <div class="set-row range-row">
               <label class="set-label" for="light-ambient">环境光</label>
               <input type="range" id="light-ambient" min="0" max="60" step="5" />
-              <span class="range-val" id="light-ambient-val">30%</span>
+              <span class="range-val" id="light-ambient-val"></span>
             </div>
           </section>
           <section class="set-group">
@@ -212,7 +214,7 @@
           </section>
           <section class="set-group">
             <h3>关于</h3>
-            <p class="set-hint">Explorer Home <span id="about-version">v2.3</span> · 浏览器主页扩展</p>
+            <p class="set-hint">Explorer Home <span id="about-version"></span> · 浏览器主页扩展</p>
             <p class="set-hint about-link">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
               <span>访问<a href="https://github.com/CaulCaul/ExplorerHomePage" target="_blank" rel="noreferrer">项目仓库</a></span>
@@ -230,6 +232,7 @@
   <script src="js/net.js" defer></script>
   <script src="js/search.js" defer></script>
   <script src="js/shortcuts.js" defer></script>
+  <script src="js/dna.js" defer></script>
   <script src="js/holes.js" defer></script>
   <script src="js/settings.js" defer></script>
   <script src="js/main.js" defer></script>
